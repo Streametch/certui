@@ -215,13 +215,13 @@ namespace CertUi
             if (e.Key == Key.Enter && !HostsBox.IsDropDownOpen)
             {
                 e.Handled = true;
-                await RunCheckAsync();
+                await RunCheckAsync(true);
             }
         }
 
         private async void CheckButton_Click(object sender, RoutedEventArgs e)
         {
-            await RunCheckAsync();
+            await RunCheckAsync(true);
         }
 
         private async void AutoToggleButton_Click(object sender, RoutedEventArgs e)
@@ -327,7 +327,7 @@ namespace CertUi
             }
         }
 
-        private async Task<bool> RunCheckAsync()
+        private async Task<bool> RunCheckAsync(bool selectHostsAfter = false)
         {
             if (_checking)
             {
@@ -380,7 +380,11 @@ namespace CertUi
                 return false;
             }
 
-            HostHistory.Remember(_hostHistory, HostsBox.Text);
+            string hostsText = HostsBox.Text ?? "";
+            HostHistory.Remember(_hostHistory, hostsText);
+            // Обновление ObservableCollection может сбросить Text у редактируемого ComboBox —
+            // возвращаем введённую строку на место.
+            HostsBox.Text = hostsText;
 
             _checking = true;
             StopAutoCheckTimers();
@@ -430,6 +434,10 @@ namespace CertUi
             _checking = false;
             SetInputsEnabled(true);
             UpdateAutoToggleButton();
+            if (selectHostsAfter)
+            {
+                SelectHostsText();
+            }
             ResultsGrid.CanUserSortColumns = true;
             ApplyDefaultSort();
 
@@ -454,6 +462,25 @@ namespace CertUi
                 StopAutoCheckTimers();
             }
             return true;
+        }
+
+        private void SelectHostsText()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed)
+                {
+                    return;
+                }
+                HostsBox.Focus();
+                HostsBox.ApplyTemplate();
+                var textBox = HostsBox.Template.FindName("PART_EditableTextBox", HostsBox) as TextBox;
+                if (textBox != null)
+                {
+                    textBox.Focus();
+                    textBox.SelectAll();
+                }
+            }), DispatcherPriority.Input);
         }
 
         private void ShowNotification(List<StatusChangeEntry> changes)
