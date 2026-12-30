@@ -38,6 +38,32 @@ namespace CertUi.Core
         }
     }
 
+    public static class AutoCheckStatus
+    {
+        public static string FormatCountdown(TimeSpan remaining)
+        {
+            if (remaining < TimeSpan.Zero)
+            {
+                remaining = TimeSpan.Zero;
+            }
+            int totalSeconds = (int)Math.Ceiling(remaining.TotalSeconds);
+            int minutes = totalSeconds / 60;
+            int seconds = totalSeconds % 60;
+            return minutes.ToString("00", CultureInfo.InvariantCulture)
+                + ":" + seconds.ToString("00", CultureInfo.InvariantCulture);
+        }
+
+        public static string BuildStatusLine(string summary, bool autoEnabled, TimeSpan? remaining)
+        {
+            string text = summary ?? "";
+            if (autoEnabled && remaining.HasValue)
+            {
+                text += " · Следующая проверка через " + FormatCountdown(remaining.Value);
+            }
+            return text;
+        }
+    }
+
     public sealed class StatusChangeEntry
     {
         public DateTimeOffset Timestamp { get; set; }

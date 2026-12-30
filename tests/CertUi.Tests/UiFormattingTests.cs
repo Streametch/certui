@@ -130,6 +130,32 @@ namespace CertUi.Tests
         }
 
         [Fact]
+        public void AutoCheckStatus_FormatsCountdown()
+        {
+            Assert.Equal("00:00", AutoCheckStatus.FormatCountdown(TimeSpan.FromSeconds(-5)));
+            Assert.Equal("00:59", AutoCheckStatus.FormatCountdown(TimeSpan.FromSeconds(59)));
+            Assert.Equal("01:00", AutoCheckStatus.FormatCountdown(TimeSpan.FromSeconds(59.2)));
+            Assert.Equal("01:01", AutoCheckStatus.FormatCountdown(TimeSpan.FromSeconds(61)));
+            Assert.Equal("05:00", AutoCheckStatus.FormatCountdown(TimeSpan.FromMinutes(5)));
+            Assert.Equal("60:00", AutoCheckStatus.FormatCountdown(TimeSpan.FromMinutes(60)));
+        }
+
+        [Fact]
+        public void AutoCheckStatus_BuildsStatusLine()
+        {
+            Assert.Equal(
+                "Готово",
+                AutoCheckStatus.BuildStatusLine("Готово", false, TimeSpan.FromSeconds(10)));
+            Assert.Equal(
+                "Готово",
+                AutoCheckStatus.BuildStatusLine("Готово", true, null));
+            Assert.Equal(
+                "Проверено 1 из 1 · ОК 1 · Следующая проверка через 02:05",
+                AutoCheckStatus.BuildStatusLine(
+                    "Проверено 1 из 1 · ОК 1", true, TimeSpan.FromSeconds(125)));
+        }
+
+        [Fact]
         public void AutoCheckInterval_ClampsAndParses()
         {
             Assert.Equal(1, AutoCheckInterval.Clamp(0));

@@ -25,21 +25,52 @@ namespace CertUi
         private readonly List<ProbeResult> _completed = new List<ProbeResult>();
         private readonly Dictionary<int, CheckBox> _portChecks = new Dictionary<int, CheckBox>();
         private readonly DispatcherTimer _autoTimer = new DispatcherTimer();
+        private readonly DispatcherTimer _countdownTimer = new DispatcherTimer();
         private Dictionary<string, string> _lastStatuses = new Dictionary<string, string>();
         private NotificationWindow _notificationWindow;
         private volatile bool _closed;
         private bool _checking;
         private bool _autoEnabled;
+        private string _summaryText = "Готово";
+        private DateTimeOffset? _nextAutoCheckAt;
 
         public MainWindow()
         {
             InitializeComponent();
             _autoTimer.Tick += AutoTimer_Tick;
+            _countdownTimer.Interval = TimeSpan.FromSeconds(1);
+            _countdownTimer.Tick += CountdownTimer_Tick;
 
             _configPath = ConfigStore.DefaultConfigPath();
             _config = ConfigStore.Load(_configPath);
 
             InitUiFromConfig();
+        }
+
+        private void SetSummary(string text)
+        {
+            _summaryText = text ?? "";
+            UpdateStatusDisplay();
+        }
+
+        private void UpdateStatusDisplay()
+        {
+            TimeSpan? remaining = null;
+            if (_autoEnabled && _nextAutoCheckAt.HasValue)
+            {
+                remaining = _nextAutoCheckAt.Value - DateTimeOffset.Now;
+            }
+            StatusText.Text = AutoCheckStatus.BuildStatusLine(_summaryText, _autoEnabled, remaining);
+        }
+
+        private void CountdownTimer_Tick(object sender, EventArgs e)
+        {
+            if (_closed)
+            {
+                _countdownTimer.Stop();
+                return;
+            }
+            UpdateStatusDisplay();
         }
 
         private void InitUiFromConfig()
@@ -127,8 +158,8 @@ namespace CertUi
                 bool ok = await RunCheckAsync();
                 if (!ok && !_closed && _autoEnabled)
                 {
+                    StopAutoCheckTimers();
                     _autoEnabled = false;
-                    _autoTimer.Stop();
                     UpdateAutoToggleButton();
                 }
             }
@@ -218,17 +249,26 @@ namespace CertUi
             bool ok = await RunCheckAsync();
             if (!ok && !_closed && _autoEnabled)
             {
+                StopAutoCheckTimers();
                 _autoEnabled = false;
-                _autoTimer.Stop();
                 UpdateAutoToggleButton();
             }
         }
 
-        private void StopAutoCheck()
+        private void StopAutoCheckTimers()
         {
             _autoTimer.Stop();
+            _countdownTimer.Stop();
+            _nextAutoCheckAt = null;
+            UpdateStatusDisplay();
+        }
+
+        private void StopAutoCheck()
+        {
+            StopAutoCheckTimers();
             _autoEnabled = false;
             UpdateAutoToggleButton();
+            UpdateStatusDisplay();
             if (!_closed)
             {
                 SaveConfigSafe();
@@ -258,13 +298,17 @@ namespace CertUi
         private void ScheduleAutoTimer()
         {
             _autoTimer.Stop();
-            _autoTimer.Interval = TimeSpan.FromMinutes(GetAutoInterval());
+            int minutes = GetAutoInterval();
+            _autoTimer.Interval = TimeSpan.FromMinutes(minutes);
+            _nextAutoCheckAt = DateTimeOffset.Now.AddMinutes(minutes);
+            _countdownTimer.Start();
             _autoTimer.Start();
+            UpdateStatusDisplay();
         }
 
         private async void AutoTimer_Tick(object sender, EventArgs e)
         {
-            _autoTimer.Stop();
+            StopAutoCheckTimers();
             if (_closed || !_autoEnabled)
             {
                 return;
@@ -277,8 +321,8 @@ namespace CertUi
             bool ok = await RunCheckAsync();
             if (!ok && !_closed && _autoEnabled)
             {
+                StopAutoCheckTimers();
                 _autoEnabled = false;
-                _autoTimer.Stop();
                 UpdateAutoToggleButton();
             }
         }
@@ -339,6 +383,7 @@ namespace CertUi
             HostHistory.Remember(_hostHistory, HostsBox.Text);
 
             _checking = true;
+            StopAutoCheckTimers();
             SetInputsEnabled(false);
             UpdateAutoToggleButton();
             ResultsGrid.CanUserSortColumns = false;
@@ -359,7 +404,7 @@ namespace CertUi
                     items.Add(row);
                 }
             }
-            StatusText.Text = Summary.Build(0, _rows.Count, _completed);
+            SetSummary(Summary.Build(0, _rows.Count, _completed));
 
             var semaphore = new SemaphoreSlim(8);
             var tasks = new List<Task>();
@@ -397,8 +442,8 @@ namespace CertUi
                 ShowNotification(changes);
             }
 
-            StatusText.Text = Summary.Build(
-                _completed.Count, _rows.Count, _completed, finished);
+            SetSummary(Summary.Build(
+                _completed.Count, _rows.Count, _completed, finished));
             SaveConfigSafe();
             if (autoActive)
             {
@@ -406,7 +451,7 @@ namespace CertUi
             }
             else
             {
-                _autoTimer.Stop();
+                StopAutoCheckTimers();
             }
             return true;
         }
@@ -486,7 +531,7 @@ namespace CertUi
                     }
                     row.Apply(result);
                     _completed.Add(result);
-                    StatusText.Text = Summary.Build(_completed.Count, _rows.Count, _completed);
+                    SetSummary(Summary.Build(_completed.Count, _rows.Count, _completed));
                 }));
             }
             catch (Exception)
@@ -618,6 +663,7 @@ namespace CertUi
         {
             _closed = true;
             _autoTimer.Stop();
+            _countdownTimer.Stop();
             if (_notificationWindow != null)
             {
                 try { _notificationWindow.Close(); } catch (Exception) { }
