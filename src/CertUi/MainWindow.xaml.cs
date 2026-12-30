@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using CertUi.Core;
 
 namespace CertUi
@@ -366,6 +367,61 @@ namespace CertUi
                 return parsed;
             }
             return 8443;
+        }
+
+        private void ResultsGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            DependencyObject source = e.OriginalSource as DependencyObject;
+            DataGridRow gridRow = FindAncestor<DataGridRow>(source);
+            if (gridRow == null)
+            {
+                return;
+            }
+            OpenDetails(gridRow.Item as ResultRow);
+        }
+
+        private void ResultsGrid_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter || e.Key == Key.Return)
+            {
+                var row = ResultsGrid.SelectedItem as ResultRow;
+                if (row != null && row.Result != null)
+                {
+                    e.Handled = true;
+                    OpenDetails(row);
+                }
+            }
+        }
+
+        private void OpenDetails(ResultRow row)
+        {
+            if (row == null || row.Result == null)
+            {
+                return;
+            }
+            try
+            {
+                var dialog = new DetailWindow(row.Result) { Owner = this };
+                dialog.ShowDialog();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static T FindAncestor<T>(DependencyObject source) where T : DependencyObject
+        {
+            DependencyObject current = source;
+            while (current != null)
+            {
+                T found = current as T;
+                if (found != null)
+                {
+                    return found;
+                }
+                current = VisualTreeHelper.GetParent(current);
+            }
+            return null;
         }
 
         private void Window_Closing(object sender, CancelEventArgs e)

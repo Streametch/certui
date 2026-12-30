@@ -46,7 +46,9 @@
                   SelectionMode="Single" SelectionUnit="FullRow"
                   CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False"
                   HeadersVisibility="Column" GridLinesVisibility="All"
-                  RowHeight="24" Margin="0,0,0,6">
+                  RowHeight="24" Margin="0,0,0,6"
+                  MouseDoubleClick="ResultsGrid_MouseDoubleClick"
+                  PreviewKeyDown="ResultsGrid_PreviewKeyDown">
             <DataGrid.RowStyle>
                 <Style TargetType="DataGridRow">
                     <Setter Property="Background" Value="{Binding RowBackground}"/>
