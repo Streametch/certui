@@ -46,8 +46,7 @@
         </StackPanel>
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,0,0,6">
-            <CheckBox x:Name="AutoCheckBox" Content="Автопроверка каждые" VerticalAlignment="Center"
-                      Margin="0,0,6,0" Checked="AutoCheckBox_Checked" Unchecked="AutoCheckBox_Unchecked"/>
+            <TextBlock Text="Автопроверка каждые" VerticalAlignment="Center" Margin="0,0,6,0"/>
             <RepeatButton x:Name="AutoMinusButton" Content="−" Width="22" Height="24"
                           Delay="400" Interval="120" Click="AutoMinusButton_Click" ToolTip="Уменьшить интервал"/>
             <TextBox x:Name="AutoIntervalBox" Width="36" Height="24" VerticalContentAlignment="Center"
@@ -56,9 +55,9 @@
             <RepeatButton x:Name="AutoPlusButton" Content="+" Width="22" Height="24"
                           Delay="400" Interval="120" Click="AutoPlusButton_Click" ToolTip="Увеличить интервал"/>
             <TextBlock Text="мин" VerticalAlignment="Center" Margin="4,0,10,0"/>
-            <Button x:Name="AutoStopButton" Content="Остановить" Height="24" MinWidth="90"
-                    IsEnabled="False" Click="AutoStopButton_Click" Margin="0,0,10,0"
-                    ToolTip="Остановить автоматическую проверку"/>
+            <Button x:Name="AutoToggleButton" Content="▶ Запуск" Height="24" MinWidth="110"
+                    Click="AutoToggleButton_Click" Margin="0,0,10,0"
+                    ToolTip="Запустить автоматическую проверку"/>
             <TextBlock Text="уведомление при изменении статуса" Foreground="Gray" VerticalAlignment="Center"/>
         </StackPanel>
 

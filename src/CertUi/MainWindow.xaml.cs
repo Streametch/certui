@@ -29,7 +29,7 @@ namespace CertUi
         private NotificationWindow _notificationWindow;
         private volatile bool _closed;
         private bool _checking;
-        private bool _initializing = true;
+        private bool _autoEnabled;
 
         public MainWindow()
         {
@@ -40,7 +40,6 @@ namespace CertUi
             _config = ConfigStore.Load(_configPath);
 
             InitUiFromConfig();
-            _initializing = false;
         }
 
         private void InitUiFromConfig()
@@ -97,28 +96,40 @@ namespace CertUi
                 WindowState = WindowState.Maximized;
             }
 
-            AutoCheckBox.IsChecked = _config.AutoCheck;
+            _autoEnabled = _config.AutoCheck;
             AutoIntervalBox.Text = AutoCheckInterval
                 .Clamp(_config.AutoIntervalMinutes)
                 .ToString(CultureInfo.InvariantCulture);
-            UpdateAutoStopButton();
+            UpdateAutoToggleButton();
 
             ResultsGrid.ItemsSource = _rows;
         }
 
-        private void UpdateAutoStopButton()
+        private void UpdateAutoToggleButton()
         {
-            AutoStopButton.IsEnabled = AutoCheckBox.IsChecked == true;
+            if (_autoEnabled)
+            {
+                AutoToggleButton.Content = "■ Стоп";
+                AutoToggleButton.ToolTip = "Остановить автоматическую проверку";
+            }
+            else
+            {
+                AutoToggleButton.Content = "▶ Запуск";
+                AutoToggleButton.ToolTip = "Запустить автоматическую проверку";
+            }
+            AutoToggleButton.IsEnabled = !_checking || _autoEnabled;
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            if (AutoCheckBox.IsChecked == true && !_closed)
+            if (_autoEnabled && !_closed)
             {
                 bool ok = await RunCheckAsync();
-                if (!ok && !_closed && AutoCheckBox.IsChecked == true)
+                if (!ok && !_closed && _autoEnabled)
                 {
-                    AutoCheckBox.IsChecked = false;
+                    _autoEnabled = false;
+                    _autoTimer.Stop();
+                    UpdateAutoToggleButton();
                 }
             }
         }
@@ -182,43 +193,46 @@ namespace CertUi
             await RunCheckAsync();
         }
 
-        private async void AutoCheckBox_Checked(object sender, RoutedEventArgs e)
+        private async void AutoToggleButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_initializing)
+            if (_closed)
             {
                 return;
             }
-            UpdateAutoStopButton();
-            NormalizeIntervalBox();
-            bool ok = await RunCheckAsync();
-            if (!ok && !_closed && AutoCheckBox.IsChecked == true)
+            if (_autoEnabled)
             {
-                AutoCheckBox.IsChecked = false;
+                StopAutoCheck();
+                return;
+            }
+
+            _autoEnabled = true;
+            UpdateAutoToggleButton();
+            NormalizeIntervalBox();
+
+            if (_checking)
+            {
+                // Ручная проверка уже идёт — после неё автопроверка запустится сама.
+                return;
+            }
+
+            bool ok = await RunCheckAsync();
+            if (!ok && !_closed && _autoEnabled)
+            {
+                _autoEnabled = false;
+                _autoTimer.Stop();
+                UpdateAutoToggleButton();
             }
         }
 
-        private void AutoCheckBox_Unchecked(object sender, RoutedEventArgs e)
+        private void StopAutoCheck()
         {
-            if (_initializing)
-            {
-                return;
-            }
             _autoTimer.Stop();
-            UpdateAutoStopButton();
+            _autoEnabled = false;
+            UpdateAutoToggleButton();
             if (!_closed)
             {
                 SaveConfigSafe();
             }
-        }
-
-        private void AutoStopButton_Click(object sender, RoutedEventArgs e)
-        {
-            _autoTimer.Stop();
-            if (AutoCheckBox.IsChecked == true)
-            {
-                AutoCheckBox.IsChecked = false;
-            }
-            UpdateAutoStopButton();
         }
 
         private void AutoIntervalBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
@@ -246,7 +260,7 @@ namespace CertUi
             int current = GetAutoInterval();
             int next = AutoCheckInterval.Clamp(current + delta);
             AutoIntervalBox.Text = next.ToString(CultureInfo.InvariantCulture);
-            if (AutoCheckBox.IsChecked == true && !_checking)
+            if (_autoEnabled && !_checking)
             {
                 ScheduleAutoTimer();
             }
@@ -272,7 +286,7 @@ namespace CertUi
         private async void AutoTimer_Tick(object sender, EventArgs e)
         {
             _autoTimer.Stop();
-            if (_closed || AutoCheckBox.IsChecked != true)
+            if (_closed || !_autoEnabled)
             {
                 return;
             }
@@ -282,9 +296,11 @@ namespace CertUi
                 return;
             }
             bool ok = await RunCheckAsync();
-            if (!ok && !_closed && AutoCheckBox.IsChecked == true)
+            if (!ok && !_closed && _autoEnabled)
             {
-                AutoCheckBox.IsChecked = false;
+                _autoEnabled = false;
+                _autoTimer.Stop();
+                UpdateAutoToggleButton();
             }
         }
 
@@ -345,6 +361,7 @@ namespace CertUi
 
             _checking = true;
             SetInputsEnabled(false);
+            UpdateAutoToggleButton();
             ResultsGrid.CanUserSortColumns = false;
 
             ICollectionView view = CollectionViewSource.GetDefaultView(_rows);
@@ -388,13 +405,14 @@ namespace CertUi
 
             _checking = false;
             SetInputsEnabled(true);
+            UpdateAutoToggleButton();
             ResultsGrid.CanUserSortColumns = true;
             ApplyDefaultSort();
 
             DateTimeOffset finished = DateTimeOffset.Now;
             List<StatusChangeEntry> changes = StatusChangeTracker.Detect(_lastStatuses, _completed, finished);
             _lastStatuses = StatusChangeTracker.Snapshot(_completed);
-            bool autoActive = AutoCheckBox.IsChecked == true;
+            bool autoActive = _autoEnabled;
             if (autoActive && changes.Count > 0)
             {
                 ShowNotification(changes);
@@ -406,6 +424,10 @@ namespace CertUi
             if (autoActive)
             {
                 ScheduleAutoTimer();
+            }
+            else
+            {
+                _autoTimer.Stop();
             }
             return true;
         }
@@ -500,7 +522,6 @@ namespace CertUi
             CustomEnabledBox.IsEnabled = enabled;
             CustomPortBox.IsEnabled = enabled;
             CustomModeBox.IsEnabled = enabled;
-            AutoCheckBox.IsEnabled = enabled;
             AutoIntervalBox.IsEnabled = enabled;
             AutoMinusButton.IsEnabled = enabled;
             AutoPlusButton.IsEnabled = enabled;
@@ -527,7 +548,7 @@ namespace CertUi
                     CustomMode = GetSelectedCustomMode(),
                     WindowMaximized = WindowState == WindowState.Maximized,
                     HostsHistory = _hostHistory.ToList(),
-                    AutoCheck = AutoCheckBox.IsChecked == true,
+                    AutoCheck = _autoEnabled,
                     AutoIntervalMinutes = GetAutoInterval(),
                 };
 
