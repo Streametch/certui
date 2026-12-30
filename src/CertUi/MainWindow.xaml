@@ -56,6 +56,9 @@
             <RepeatButton x:Name="AutoPlusButton" Content="+" Width="22" Height="24"
                           Delay="400" Interval="120" Click="AutoPlusButton_Click" ToolTip="Увеличить интервал"/>
             <TextBlock Text="мин" VerticalAlignment="Center" Margin="4,0,10,0"/>
+            <Button x:Name="AutoStopButton" Content="Остановить" Height="24" MinWidth="90"
+                    IsEnabled="False" Click="AutoStopButton_Click" Margin="0,0,10,0"
+                    ToolTip="Остановить автоматическую проверку"/>
             <TextBlock Text="уведомление при изменении статуса" Foreground="Gray" VerticalAlignment="Center"/>
         </StackPanel>
 

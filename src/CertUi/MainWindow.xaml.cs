@@ -101,8 +101,14 @@ namespace CertUi
             AutoIntervalBox.Text = AutoCheckInterval
                 .Clamp(_config.AutoIntervalMinutes)
                 .ToString(CultureInfo.InvariantCulture);
+            UpdateAutoStopButton();
 
             ResultsGrid.ItemsSource = _rows;
+        }
+
+        private void UpdateAutoStopButton()
+        {
+            AutoStopButton.IsEnabled = AutoCheckBox.IsChecked == true;
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -182,6 +188,7 @@ namespace CertUi
             {
                 return;
             }
+            UpdateAutoStopButton();
             NormalizeIntervalBox();
             bool ok = await RunCheckAsync();
             if (!ok && !_closed && AutoCheckBox.IsChecked == true)
@@ -197,6 +204,21 @@ namespace CertUi
                 return;
             }
             _autoTimer.Stop();
+            UpdateAutoStopButton();
+            if (!_closed)
+            {
+                SaveConfigSafe();
+            }
+        }
+
+        private void AutoStopButton_Click(object sender, RoutedEventArgs e)
+        {
+            _autoTimer.Stop();
+            if (AutoCheckBox.IsChecked == true)
+            {
+                AutoCheckBox.IsChecked = false;
+            }
+            UpdateAutoStopButton();
         }
 
         private void AutoIntervalBox_PreviewTextInput(object sender, TextCompositionEventArgs e)

@@ -200,6 +200,31 @@ namespace CertUi.Tests
         }
 
         [Fact]
+        public void StatusChangeTracker_ExpiredToValid_IsReportedOnce()
+        {
+            var timestamp = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+            var expiredResults = new List<ProbeResult>
+            {
+                new ProbeResult { Host = "example.com", Port = 443, Status = CertStatus.Expired },
+            };
+            Dictionary<string, string> snapshot = StatusChangeTracker.Snapshot(expiredResults);
+
+            // Повторная проверка с тем же статусом «Просрочен» — уведомлений нет.
+            Assert.Empty(StatusChangeTracker.Detect(snapshot, expiredResults, timestamp));
+
+            // Статус сменился на валидный — должно появиться уведомление.
+            var validResults = new List<ProbeResult>
+            {
+                new ProbeResult { Host = "example.com", Port = 443, Status = CertStatus.Ok },
+            };
+            List<StatusChangeEntry> changes = StatusChangeTracker.Detect(snapshot, validResults, timestamp);
+            Assert.Single(changes);
+            Assert.Equal("Просрочен", changes[0].OldStatus);
+            Assert.Equal("ОК", changes[0].NewStatus);
+            Assert.Equal("Просрочен → ОК", changes[0].TransitionText);
+        }
+
+        [Fact]
         public void StatusChangeTracker_NoChanges_ReturnsEmpty()
         {
             var prev = new Dictionary<string, string> { { "a.example:443", "ОК" } };
