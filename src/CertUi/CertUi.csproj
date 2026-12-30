@@ -6,8 +6,10 @@
     <RootNamespace>CertUi</RootNamespace>
     <AssemblyName>CertUi</AssemblyName>
     <LangVersion>7.3</LangVersion>
+    <ApplicationIcon>Resources\app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="all" />
+    <Resource Include="Resources\app.ico" />
   </ItemGroup>
 </Project>
