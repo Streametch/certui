@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CertUi.Core;
 using Xunit;
 
@@ -103,6 +104,29 @@ namespace CertUi.Tests
                 Error = "x",
             });
             Assert.Equal(6, errorRow.StatusRank);
+        }
+
+        [Fact]
+        public void HostHistory_PrependsDedupesAndLimits()
+        {
+            var history = new List<string>();
+            for (int i = 0; i < 20; i++)
+            {
+                HostHistory.Remember(history, "host" + i + ".example");
+            }
+            Assert.Equal(HostHistory.MaxItems, history.Count);
+            Assert.Equal("host19.example", history[0]);
+            Assert.Equal("host5.example", history[history.Count - 1]);
+
+            HostHistory.Remember(history, "  HOST10.EXAMPLE  ");
+            Assert.Equal(HostHistory.MaxItems, history.Count);
+            Assert.Equal("HOST10.EXAMPLE", history[0]);
+            Assert.Equal(
+                1,
+                history.Count(item => string.Equals(item, "host10.example", StringComparison.OrdinalIgnoreCase)));
+
+            HostHistory.Remember(history, "   ");
+            Assert.Equal(HostHistory.MaxItems, history.Count);
         }
 
         [Fact]

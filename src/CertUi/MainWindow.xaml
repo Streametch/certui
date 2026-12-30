@@ -22,10 +22,11 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <TextBlock Text="Домены:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <TextBox Grid.Column="1" x:Name="HostsBox" Height="26"
-                     VerticalContentAlignment="Center"
-                     ToolTip="example.com, mail.example.com"
-                     KeyDown="HostsBox_KeyDown"/>
+            <ComboBox Grid.Column="1" x:Name="HostsBox" Height="26"
+                      IsEditable="True" IsTextSearchEnabled="False" StaysOpenOnEdit="True"
+                      VerticalContentAlignment="Center"
+                      ToolTip="example.com, mail.example.com"
+                      KeyDown="HostsBox_KeyDown"/>
         </Grid>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,6">

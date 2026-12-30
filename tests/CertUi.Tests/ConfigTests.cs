@@ -18,6 +18,33 @@ namespace CertUi.Tests
             Assert.Null(cfg.CustomPort);
             Assert.Equal(PortMode.Tls, cfg.CustomMode);
             Assert.Equal(1, cfg.Version);
+            Assert.Empty(cfg.HostsHistory);
+        }
+
+        [Fact]
+        public void Normalize_HostsHistory_DedupesAndLimits()
+        {
+            var raw = new Dictionary<string, object>
+            {
+                {
+                    "hosts_history",
+                    new List<object>
+                    {
+                        " example.com ", "", 123, "EXAMPLE.com", "a.example", null,
+                    }
+                },
+            };
+            AppConfig cfg = ConfigStore.Normalize(raw);
+            Assert.Equal(new[] { "example.com", "a.example" }, cfg.HostsHistory);
+
+            var many = new List<object>();
+            for (int i = 0; i < 25; i++)
+            {
+                many.Add("host" + i.ToString() + ".example");
+            }
+            var capped = ConfigStore.Normalize(new Dictionary<string, object> { { "hosts_history", many } });
+            Assert.Equal(HostHistory.MaxItems, capped.HostsHistory.Count);
+            Assert.Equal("host0.example", capped.HostsHistory[0]);
         }
 
         [Fact]
@@ -122,11 +149,13 @@ namespace CertUi.Tests
                     WindowLeft = 100,
                     WindowTop = 80,
                     WindowMaximized = true,
+                    HostsHistory = new List<string> { "example.com, smtp.gmail.com", "mail.example.com" },
                 };
                 ConfigStore.Save(cfg, path);
                 string text = File.ReadAllText(path);
                 Assert.Contains("\"selected_ports\"", text);
                 Assert.Contains("\"custom_mode\"", text);
+                Assert.Contains("\"hosts_history\"", text);
                 Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path), "*.tmp*"));
 
                 AppConfig loaded = ConfigStore.Load(path);
@@ -134,6 +163,9 @@ namespace CertUi.Tests
                 Assert.Equal(new[] { 443, 993 }, loaded.SelectedPorts);
                 Assert.Equal(8443, loaded.CustomPort);
                 Assert.Equal(PortMode.Smtp, loaded.CustomMode);
+                Assert.Equal(
+                    new[] { "example.com, smtp.gmail.com", "mail.example.com" },
+                    loaded.HostsHistory);
                 Assert.Equal(1100, loaded.WindowWidth);
                 Assert.Equal(600, loaded.WindowHeight);
                 Assert.Equal(100, loaded.WindowLeft);

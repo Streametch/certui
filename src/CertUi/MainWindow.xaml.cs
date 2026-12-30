@@ -20,6 +20,7 @@ namespace CertUi
         private readonly AppConfig _config;
         private readonly string _configPath;
         private readonly ObservableCollection<ResultRow> _rows = new ObservableCollection<ResultRow>();
+        private readonly ObservableCollection<string> _hostHistory = new ObservableCollection<string>();
         private readonly List<ProbeResult> _completed = new List<ProbeResult>();
         private readonly Dictionary<int, CheckBox> _portChecks = new Dictionary<int, CheckBox>();
         private volatile bool _closed;
@@ -37,6 +38,12 @@ namespace CertUi
 
         private void InitUiFromConfig()
         {
+            _hostHistory.Clear();
+            foreach (string entry in HostHistory.Normalize(_config.HostsHistory))
+            {
+                _hostHistory.Add(entry);
+            }
+            HostsBox.ItemsSource = _hostHistory;
             HostsBox.Text = _config.Hosts ?? "";
 
             foreach (PortSpec spec in Presets.Ports)
@@ -133,7 +140,7 @@ namespace CertUi
 
         private async void HostsBox_KeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.Enter)
+            if (e.Key == Key.Enter && !HostsBox.IsDropDownOpen)
             {
                 e.Handled = true;
                 await RunCheckAsync();
@@ -197,6 +204,8 @@ namespace CertUi
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
+
+            HostHistory.Remember(_hostHistory, HostsBox.Text);
 
             _checking = true;
             SetInputsEnabled(false);
@@ -337,6 +346,7 @@ namespace CertUi
                     CustomPort = CustomEnabledBox.IsChecked == true ? ParseCustomPortOrDefault() : (int?)null,
                     CustomMode = GetSelectedCustomMode(),
                     WindowMaximized = WindowState == WindowState.Maximized,
+                    HostsHistory = _hostHistory.ToList(),
                 };
 
                 Rect bounds = WindowState == WindowState.Maximized

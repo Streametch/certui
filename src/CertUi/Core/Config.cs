@@ -19,6 +19,7 @@ namespace CertUi.Core
         public double? WindowLeft { get; set; }
         public double? WindowTop { get; set; }
         public bool WindowMaximized { get; set; }
+        public List<string> HostsHistory { get; set; } = new List<string>();
     }
 
     public static class ConfigStore
@@ -98,6 +99,26 @@ namespace CertUi.Core
                 cfg.WindowMaximized = maximized;
             }
 
+            if (lookup.TryGetValue("hosts_history", out value)
+                && value is IEnumerable
+                && !(value is string))
+            {
+                var entries = new List<string>();
+                foreach (object item in (IEnumerable)value)
+                {
+                    string text = item as string;
+                    if (text != null)
+                    {
+                        entries.Add(text);
+                    }
+                }
+                cfg.HostsHistory = HostHistory.Normalize(entries);
+            }
+            else
+            {
+                cfg.HostsHistory = new List<string>();
+            }
+
             return cfg;
         }
 
@@ -130,6 +151,7 @@ namespace CertUi.Core
             {
                 { "version", 1 },
                 { "hosts", cfg.Hosts ?? "" },
+                { "hosts_history", cfg.HostsHistory ?? new List<string>() },
                 { "selected_ports", cfg.SelectedPorts },
                 { "custom_port", cfg.CustomPort.HasValue ? (object)cfg.CustomPort.Value : null },
                 { "custom_mode", PortModes.ToKey(cfg.CustomMode) },
@@ -207,6 +229,7 @@ namespace CertUi.Core
                 return raw;
             }
             raw["hosts"] = config.Hosts;
+            raw["hosts_history"] = config.HostsHistory;
             raw["selected_ports"] = config.SelectedPorts;
             raw["custom_port"] = config.CustomPort;
             raw["custom_mode"] = PortModes.ToKey(config.CustomMode);
