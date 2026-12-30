@@ -23,6 +23,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="120"/>
             </Grid.ColumnDefinitions>
             <TextBlock Text="Домены:" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <ComboBox Grid.Column="1" x:Name="HostsBox" Height="26"
@@ -40,17 +41,17 @@
         <Grid Grid.Row="2" Margin="0,0,0,4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="120"/>
             </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
                 <CheckBox x:Name="CustomEnabledBox" Content="Свой порт:" VerticalAlignment="Center" Margin="0,0,6,0"/>
                 <TextBox x:Name="CustomPortBox" Width="60" Height="24" VerticalContentAlignment="Center"
                          MaxLength="5" Text="8443" Margin="0,0,6,0"
                          PreviewTextInput="CustomPortBox_PreviewTextInput"/>
                 <ComboBox x:Name="CustomModeBox" Width="160" Height="24"/>
             </StackPanel>
-            <Button Grid.Column="1" x:Name="CheckButton" Content="Проверить" Width="110" Height="26"
-                    Click="CheckButton_Click"/>
+            <Button Grid.Column="1" x:Name="CheckButton" Content="Проверить" Width="120" Height="32"
+                    FontSize="13" Click="CheckButton_Click"/>
         </Grid>
 
         <Border Grid.Row="3" Height="1" Background="#D0D7DE" Margin="0,4,0,8"/>
@@ -58,9 +59,9 @@
         <Grid Grid.Row="4" Margin="0,0,0,6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="120"/>
             </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
                 <TextBlock Text="Автопроверка" VerticalAlignment="Center" Margin="0,0,6,0"/>
                 <TextBox x:Name="AutoIntervalBox" Width="36" Height="24" VerticalContentAlignment="Center"
                          TextAlignment="Center" MaxLength="2" Text="1" Margin="0,0,4,0"
@@ -68,8 +69,8 @@
                 <TextBlock Text="мин" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <TextBlock Text="уведомление при изменении статуса" Foreground="Gray" VerticalAlignment="Center"/>
             </StackPanel>
-            <Button Grid.Column="1" x:Name="AutoToggleButton" Content="▶ Запуск" Width="110" Height="26"
-                    Click="AutoToggleButton_Click" ToolTip="Запустить автоматическую проверку"/>
+            <Button Grid.Column="1" x:Name="AutoToggleButton" Content="▶ Запуск" Width="120" Height="32"
+                    FontSize="13" Click="AutoToggleButton_Click" ToolTip="Запустить автоматическую проверку"/>
         </Grid>
 
         <DataGrid Grid.Row="5" x:Name="ResultsGrid"
