@@ -6,6 +6,7 @@
     <RootNamespace>CertUi</RootNamespace>
     <AssemblyName>CertUi</AssemblyName>
     <LangVersion>7.3</LangVersion>
+    <Version>1.18</Version>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
