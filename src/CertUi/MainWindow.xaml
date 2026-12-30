@@ -79,7 +79,8 @@
                   HeadersVisibility="Column" GridLinesVisibility="All"
                   RowHeight="24" Margin="0,0,0,6"
                   MouseDoubleClick="ResultsGrid_MouseDoubleClick"
-                  PreviewKeyDown="ResultsGrid_PreviewKeyDown">
+                  PreviewKeyDown="ResultsGrid_PreviewKeyDown"
+                  SelectionChanged="ResultsGrid_SelectionChanged">
             <DataGrid.RowStyle>
                 <Style TargetType="DataGridRow">
                     <Setter Property="Background" Value="{Binding RowBackground}"/>
@@ -99,6 +100,17 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <TextBlock Grid.Row="6" x:Name="StatusText" Text="Готово"/>
+        <Grid Grid.Row="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="StatusText" Text="Готово" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                <TextBlock x:Name="DnsStatusText" VerticalAlignment="Center"/>
+                <TextBlock x:Name="CopyFeedbackText" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

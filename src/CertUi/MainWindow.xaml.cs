@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -26,6 +27,8 @@ namespace CertUi
         private readonly Dictionary<int, CheckBox> _portChecks = new Dictionary<int, CheckBox>();
         private readonly DispatcherTimer _autoTimer = new DispatcherTimer();
         private readonly DispatcherTimer _countdownTimer = new DispatcherTimer();
+        private readonly DispatcherTimer _copyFeedbackTimer = new DispatcherTimer();
+        private readonly Dictionary<string, DnsInfo> _dnsCache = new Dictionary<string, DnsInfo>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, string> _lastStatuses = new Dictionary<string, string>();
         private NotificationWindow _notificationWindow;
         private volatile bool _closed;
@@ -33,6 +36,9 @@ namespace CertUi
         private bool _autoEnabled;
         private string _summaryText = "Готово";
         private DateTimeOffset? _nextAutoCheckAt;
+        private string _dnsHost;
+        private DnsInfo _dnsInfo;
+        private int _dnsRequestVersion;
 
         public MainWindow()
         {
@@ -40,6 +46,12 @@ namespace CertUi
             _autoTimer.Tick += AutoTimer_Tick;
             _countdownTimer.Interval = TimeSpan.FromSeconds(1);
             _countdownTimer.Tick += CountdownTimer_Tick;
+            _copyFeedbackTimer.Interval = TimeSpan.FromSeconds(2);
+            _copyFeedbackTimer.Tick += (sender, args) =>
+            {
+                _copyFeedbackTimer.Stop();
+                CopyFeedbackText.Text = "";
+            };
 
             _configPath = ConfigStore.DefaultConfigPath();
             _config = ConfigStore.Load(_configPath);
@@ -71,6 +83,130 @@ namespace CertUi
                 return;
             }
             UpdateStatusDisplay();
+        }
+
+        private async void ShowDnsForHost(string host)
+        {
+            int version = ++_dnsRequestVersion;
+            _dnsHost = host;
+            if (string.IsNullOrEmpty(host))
+            {
+                _dnsInfo = null;
+                UpdateDnsDisplay();
+                return;
+            }
+
+            DnsInfo cached;
+            if (_dnsCache.TryGetValue(host, out cached))
+            {
+                _dnsInfo = cached;
+                UpdateDnsDisplay();
+                return;
+            }
+
+            _dnsInfo = null;
+            UpdateDnsDisplay();
+            DnsInfo info;
+            try
+            {
+                info = await Task.Run(() => DnsLookup.Lookup(host, TimeSpan.FromSeconds(3)));
+            }
+            catch (Exception ex)
+            {
+                info = new DnsInfo { Host = host, Error = ex.Message };
+            }
+            if (_closed || version != _dnsRequestVersion)
+            {
+                return;
+            }
+            _dnsCache[host] = info;
+            _dnsInfo = info;
+            UpdateDnsDisplay();
+        }
+
+        private void UpdateDnsDisplay()
+        {
+            DnsStatusText.Inlines.Clear();
+            if (string.IsNullOrEmpty(_dnsHost))
+            {
+                return;
+            }
+            DnsStatusText.Inlines.Add(new Run("IP: "));
+            if (_dnsInfo == null)
+            {
+                DnsStatusText.Inlines.Add(new Run("…"));
+                DnsStatusText.Inlines.Add(new Run("   MX: "));
+                DnsStatusText.Inlines.Add(new Run("…"));
+                return;
+            }
+            if (_dnsInfo.Addresses.Count > 0)
+            {
+                DnsStatusText.Inlines.Add(
+                    CreateCopyLink(_dnsInfo.AddressDisplay, "IP", "Нажмите, чтобы скопировать IP-адрес"));
+            }
+            else
+            {
+                DnsStatusText.Inlines.Add(new Run("—"));
+            }
+
+            DnsStatusText.Inlines.Add(new Run("   MX: "));
+            if (_dnsInfo.MxRecords.Count > 0)
+            {
+                DnsStatusText.Inlines.Add(
+                    CreateCopyLink(_dnsInfo.MxDisplay, "MX", "Нажмите, чтобы скопировать MX-запись"));
+            }
+            else
+            {
+                DnsStatusText.Inlines.Add(new Run("—"));
+            }
+        }
+
+        private Hyperlink CreateCopyLink(string text, string kind, string tooltip)
+        {
+            var link = new Hyperlink(new Run(text))
+            {
+                ToolTip = tooltip,
+                Tag = new Tuple<string, string>(kind, text),
+            };
+            link.Click += CopyDnsLink_Click;
+            return link;
+        }
+
+        private void CopyDnsLink_Click(object sender, RoutedEventArgs e)
+        {
+            var link = sender as Hyperlink;
+            if (link == null)
+            {
+                return;
+            }
+            var payload = link.Tag as Tuple<string, string>;
+            if (payload == null)
+            {
+                return;
+            }
+            if (CopyTextToClipboard(payload.Item2))
+            {
+                CopyFeedbackText.Text = payload.Item1 + " скопирован";
+                _copyFeedbackTimer.Stop();
+                _copyFeedbackTimer.Start();
+            }
+        }
+
+        private static bool CopyTextToClipboard(string text)
+        {
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                try
+                {
+                    Clipboard.SetText(text ?? "");
+                    return true;
+                }
+                catch (Exception)
+                {
+                    Thread.Sleep(30);
+                }
+            }
+            return false;
         }
 
         private void InitUiFromConfig()
@@ -388,6 +524,11 @@ namespace CertUi
 
             _checking = true;
             StopAutoCheckTimers();
+            _dnsCache.Clear();
+            _dnsHost = null;
+            _dnsInfo = null;
+            _dnsRequestVersion++;
+            UpdateDnsDisplay();
             SetInputsEnabled(false);
             UpdateAutoToggleButton();
             ResultsGrid.CanUserSortColumns = false;
@@ -452,6 +593,7 @@ namespace CertUi
 
             SetSummary(Summary.Build(
                 _completed.Count, _rows.Count, _completed, finished));
+            ShowDnsForHost(hosts.Count > 0 ? hosts[0] : null);
             SaveConfigSafe();
             if (autoActive)
             {
@@ -642,6 +784,19 @@ namespace CertUi
             OpenDetails(gridRow.Item as ResultRow);
         }
 
+        private void ResultsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_closed || _checking)
+            {
+                return;
+            }
+            var row = ResultsGrid.SelectedItem as ResultRow;
+            if (row != null && row.Result != null)
+            {
+                ShowDnsForHost(row.Host);
+            }
+        }
+
         private void ResultsGrid_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter || e.Key == Key.Return)
@@ -689,6 +844,8 @@ namespace CertUi
         private void Window_Closing(object sender, CancelEventArgs e)
         {
             _closed = true;
+            _dnsRequestVersion++;
+            _copyFeedbackTimer.Stop();
             _autoTimer.Stop();
             _countdownTimer.Stop();
             if (_notificationWindow != null)
