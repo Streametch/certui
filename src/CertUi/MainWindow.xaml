@@ -61,9 +61,9 @@
                 <DataGridTextColumn Header="Домен" Binding="{Binding HostText}" Width="Auto" SortMemberPath="HostText"/>
                 <DataGridTextColumn Header="Порт" Binding="{Binding PortText}" Width="Auto" SortMemberPath="Port"/>
                 <DataGridTextColumn Header="Режим" Binding="{Binding ModeText}" Width="Auto" SortMemberPath="ModeText"/>
-                <DataGridTextColumn Header="Статус" Binding="{Binding StatusText}" Width="Auto" SortMemberPath="StatusText"/>
-                <DataGridTextColumn Header="Дней" Binding="{Binding DaysText}" Width="Auto" SortMemberPath="DaysText"/>
-                <DataGridTextColumn Header="Действителен до" Binding="{Binding ValidUntilText}" Width="Auto" SortMemberPath="ValidUntilText"/>
+                <DataGridTextColumn Header="Статус" Binding="{Binding StatusText}" Width="Auto" SortMemberPath="StatusRank"/>
+                <DataGridTextColumn Header="Дней" Binding="{Binding DaysText}" Width="Auto" SortMemberPath="DaysSort"/>
+                <DataGridTextColumn Header="Действителен до" Binding="{Binding ValidUntilText}" Width="Auto" SortMemberPath="ValidUntilSort"/>
                 <DataGridTextColumn Header="Издатель" Binding="{Binding IssuerText}" Width="*" SortMemberPath="IssuerText"/>
                 <DataGridTextColumn Header="CN" Binding="{Binding CnText}" Width="Auto" SortMemberPath="CnText"/>
             </DataGrid.Columns>

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -60,7 +62,10 @@ namespace CertUi.Core
             X509Certificate2Collection customTrustRoots)
         {
             int timeoutMs = Math.Max(1, (int)timeout.TotalMilliseconds);
+            var deadline = new Deadline(timeoutMs);
             var client = new TcpClient();
+            Timer watchdog = null;
+            int timedOut = 0;
             try
             {
                 Task connectTask = client.ConnectAsync(host, port);
@@ -88,14 +93,36 @@ namespace CertUi.Core
                 client.ReceiveTimeout = timeoutMs;
                 client.SendTimeout = timeoutMs;
                 NetworkStream stream = client.GetStream();
-                stream.ReadTimeout = timeoutMs;
-                stream.WriteTimeout = timeoutMs;
+
+                int remainingAfterConnect = deadline.RemainingMs;
+                if (remainingAfterConnect <= 0)
+                {
+                    result.Error = mode == PortMode.Tls
+                        ? "Таймаут TLS-рукопожатия"
+                        : "Таймаут ожидания ответа сервера";
+                    return result;
+                }
+
+                // Жёсткий общий дедлайн на всю проверку: закрывает сокет, даже если
+                // сервер шлёт данные по байту и каждая отдельная операция чтения
+                // укладывается в ReadTimeout.
+                watchdog = new Timer(
+                    state =>
+                    {
+                        Interlocked.Exchange(ref timedOut, 1);
+                        try { client.Close(); } catch (Exception) { }
+                    },
+                    null,
+                    remainingAfterConnect,
+                    Timeout.Infinite);
+                stream.ReadTimeout = remainingAfterConnect;
+                stream.WriteTimeout = remainingAfterConnect;
 
                 if (mode != PortMode.Tls)
                 {
                     try
                     {
-                        StartTlsDialog(stream, mode);
+                        StartTlsDialog(stream, mode, deadline);
                     }
                     catch (ProbeException pe)
                     {
@@ -113,6 +140,15 @@ namespace CertUi.Core
                         return result;
                     }
                 }
+
+                int tlsRemaining = deadline.RemainingMs;
+                if (tlsRemaining <= 0)
+                {
+                    result.Error = "Таймаут TLS-рукопожатия";
+                    return result;
+                }
+                stream.ReadTimeout = tlsRemaining;
+                stream.WriteTimeout = tlsRemaining;
 
                 X509Certificate2 leaf = null;
                 List<ChainItem> schannelItems = new List<ChainItem>();
@@ -158,17 +194,42 @@ namespace CertUi.Core
                     }
                     catch (AuthenticationException ex)
                     {
+                        if (Volatile.Read(ref timedOut) == 1 || deadline.RemainingMs <= 0)
+                        {
+                            result.Error = "Таймаут TLS-рукопожатия";
+                            return result;
+                        }
                         Exception inner = ex.InnerException ?? ex;
                         result.Error = "Ошибка TLS: " + inner.Message;
                         return result;
                     }
                     catch (IOException ex)
                     {
+                        if (Volatile.Read(ref timedOut) == 1 || deadline.RemainingMs <= 0)
+                        {
+                            result.Error = "Таймаут TLS-рукопожатия";
+                            return result;
+                        }
                         result.Error = MapIoError(ex, true);
                         return result;
                     }
                     catch (SocketException ex)
                     {
+                        if (Volatile.Read(ref timedOut) == 1 || deadline.RemainingMs <= 0)
+                        {
+                            result.Error = "Таймаут TLS-рукопожатия";
+                            return result;
+                        }
+                        result.Error = "Ошибка TLS: " + ex.Message;
+                        return result;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (Volatile.Read(ref timedOut) == 1 || deadline.RemainingMs <= 0)
+                        {
+                            result.Error = "Таймаут TLS-рукопожатия";
+                            return result;
+                        }
                         result.Error = "Ошибка TLS: " + ex.Message;
                         return result;
                     }
@@ -243,6 +304,10 @@ namespace CertUi.Core
             }
             finally
             {
+                if (watchdog != null)
+                {
+                    try { watchdog.Dispose(); } catch (Exception) { }
+                }
                 try { client.Close(); } catch (Exception) { }
             }
         }
@@ -256,19 +321,39 @@ namespace CertUi.Core
             }
         }
 
-        private static void StartTlsDialog(NetworkStream stream, PortMode mode)
+        private sealed class Deadline
+        {
+            private readonly Stopwatch _watch = Stopwatch.StartNew();
+            private readonly int _timeoutMs;
+
+            public Deadline(int timeoutMs)
+            {
+                _timeoutMs = timeoutMs;
+            }
+
+            public int RemainingMs
+            {
+                get
+                {
+                    long remaining = _timeoutMs - _watch.ElapsedMilliseconds;
+                    return remaining <= 0 ? 0 : (int)remaining;
+                }
+            }
+        }
+
+        private static void StartTlsDialog(NetworkStream stream, PortMode mode, Deadline deadline)
         {
             if (mode == PortMode.Smtp)
             {
-                StartTlsSmtp(stream);
+                StartTlsSmtp(stream, deadline);
             }
             else if (mode == PortMode.Imap)
             {
-                StartTlsImap(stream);
+                StartTlsImap(stream, deadline);
             }
             else if (mode == PortMode.Pop3)
             {
-                StartTlsPop3(stream);
+                StartTlsPop3(stream, deadline);
             }
             else
             {
@@ -276,17 +361,17 @@ namespace CertUi.Core
             }
         }
 
-        private static void StartTlsSmtp(NetworkStream stream)
+        private static void StartTlsSmtp(NetworkStream stream, Deadline deadline)
         {
-            string line = ReadLine(stream);
+            string line = ReadLine(stream, deadline);
             if (!IsThreeDigits(line) || int.Parse(line.Substring(0, 3), CultureInfo.InvariantCulture) >= 400)
             {
                 throw new ProbeException("Сервер не принял подключение: " + line);
             }
-            WriteLine(stream, "EHLO certui");
+            WriteLine(stream, "EHLO certui", deadline);
             while (true)
             {
-                line = ReadLine(stream);
+                line = ReadLine(stream, deadline);
                 if (!IsThreeDigits(line))
                 {
                     throw new ProbeException("Некорректный ответ SMTP: " + line);
@@ -300,25 +385,25 @@ namespace CertUi.Core
             {
                 throw new ProbeException("Сервер отклонил EHLO (" + line + ")");
             }
-            WriteLine(stream, "STARTTLS");
-            line = ReadLine(stream);
+            WriteLine(stream, "STARTTLS", deadline);
+            line = ReadLine(stream, deadline);
             if (!line.StartsWith("220", StringComparison.Ordinal))
             {
                 throw new ProbeException("Сервер отклонил STARTTLS (" + line + ")");
             }
         }
 
-        private static void StartTlsImap(NetworkStream stream)
+        private static void StartTlsImap(NetworkStream stream, Deadline deadline)
         {
-            string line = ReadLine(stream);
+            string line = ReadLine(stream, deadline);
             if (!line.StartsWith("*", StringComparison.Ordinal))
             {
                 throw new ProbeException("Сервер не принял подключение: " + line);
             }
-            WriteLine(stream, "a001 STARTTLS");
+            WriteLine(stream, "a001 STARTTLS", deadline);
             for (int i = 0; i < 20; i++)
             {
-                line = ReadLine(stream);
+                line = ReadLine(stream, deadline);
                 if (line.StartsWith("a001 ", StringComparison.OrdinalIgnoreCase))
                 {
                     if (line.StartsWith("a001 OK", StringComparison.OrdinalIgnoreCase))
@@ -331,15 +416,15 @@ namespace CertUi.Core
             throw new ProbeException("Сервер не ответил на STARTTLS");
         }
 
-        private static void StartTlsPop3(NetworkStream stream)
+        private static void StartTlsPop3(NetworkStream stream, Deadline deadline)
         {
-            string line = ReadLine(stream);
+            string line = ReadLine(stream, deadline);
             if (!line.StartsWith("+OK", StringComparison.OrdinalIgnoreCase))
             {
                 throw new ProbeException("Сервер не принял подключение: " + line);
             }
-            WriteLine(stream, "STLS");
-            line = ReadLine(stream);
+            WriteLine(stream, "STLS", deadline);
+            line = ReadLine(stream, deadline);
             if (!line.StartsWith("+OK", StringComparison.OrdinalIgnoreCase))
             {
                 throw new ProbeException("Сервер отклонил STARTTLS (" + line + ")");
@@ -355,11 +440,24 @@ namespace CertUi.Core
                 && char.IsDigit(line[2]);
         }
 
-        private static string ReadLine(NetworkStream stream)
+        private static string ReadLine(NetworkStream stream, Deadline deadline)
         {
             var bytes = new List<byte>();
             while (true)
             {
+                int remaining = deadline.RemainingMs;
+                if (remaining <= 0)
+                {
+                    throw new ProbeException("Таймаут ожидания ответа сервера");
+                }
+                try
+                {
+                    stream.ReadTimeout = remaining;
+                }
+                catch (Exception)
+                {
+                }
+
                 int b;
                 try
                 {
@@ -367,6 +465,10 @@ namespace CertUi.Core
                 }
                 catch (IOException ex)
                 {
+                    if (deadline.RemainingMs <= 0)
+                    {
+                        throw new ProbeException("Таймаут ожидания ответа сервера");
+                    }
                     SocketException se = ex.InnerException as SocketException;
                     if (se != null && se.SocketErrorCode == SocketError.TimedOut)
                     {
@@ -376,11 +478,19 @@ namespace CertUi.Core
                 }
                 catch (SocketException ex)
                 {
-                    if (ex.SocketErrorCode == SocketError.TimedOut)
+                    if (deadline.RemainingMs <= 0 || ex.SocketErrorCode == SocketError.TimedOut)
                     {
                         throw new ProbeException("Таймаут ожидания ответа сервера");
                     }
                     throw new ProbeException("Ошибка чтения: " + ex.Message);
+                }
+                catch (ObjectDisposedException)
+                {
+                    if (deadline.RemainingMs <= 0)
+                    {
+                        throw new ProbeException("Таймаут ожидания ответа сервера");
+                    }
+                    throw new ProbeException("Соединение закрыто сервером");
                 }
 
                 if (b < 0)
@@ -401,7 +511,7 @@ namespace CertUi.Core
                 }
                 if (bytes.Count > 4096)
                 {
-                    break;
+                    throw new ProbeException("Слишком длинная строка ответа сервера");
                 }
             }
 
@@ -417,16 +527,26 @@ namespace CertUi.Core
             return clean.ToString().Trim();
         }
 
-        private static void WriteLine(NetworkStream stream, string text)
+        private static void WriteLine(NetworkStream stream, string text, Deadline deadline)
         {
+            int remaining = deadline.RemainingMs;
+            if (remaining <= 0)
+            {
+                throw new ProbeException("Таймаут ожидания ответа сервера");
+            }
             try
             {
+                stream.WriteTimeout = remaining;
                 byte[] data = Encoding.ASCII.GetBytes(text + "\r\n");
                 stream.Write(data, 0, data.Length);
                 stream.Flush();
             }
             catch (IOException ex)
             {
+                if (deadline.RemainingMs <= 0)
+                {
+                    throw new ProbeException("Таймаут ожидания ответа сервера");
+                }
                 throw new ProbeException("Ошибка отправки: " + ex.Message);
             }
         }
@@ -755,13 +875,14 @@ namespace CertUi.Core
             }
         }
 
-        private static string MapTlsVersion(SslProtocols protocol)
+        public static string MapTlsVersion(SslProtocols protocol)
         {
             switch ((int)protocol)
             {
                 case 0: return "TLS (системный)";
-                case 48: return "SSL 2.0";
-                case 192: return "SSL 3.0";
+                case 12: return "SSL 2.0";
+                case 48: return "SSL 3.0";
+                case 192: return "TLS 1.0";
                 case 768: return "TLS 1.1";
                 case 3072: return "TLS 1.2";
                 case 12288: return "TLS 1.3";

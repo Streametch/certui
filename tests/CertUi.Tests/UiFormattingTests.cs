@@ -48,6 +48,64 @@ namespace CertUi.Tests
         }
 
         [Fact]
+        public void ResultRowSortKeys_AreTyped()
+        {
+            var pending = new ResultRow("example.com", new PortSpec(443, PortMode.Tls));
+            Assert.Equal(int.MaxValue, pending.DaysSort);
+            Assert.Equal(DateTime.MaxValue, pending.ValidUntilSort);
+            Assert.Equal(7, pending.StatusRank);
+
+            DateTimeOffset notAfter = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+            var okRow = new ResultRow("example.com", new PortSpec(443, PortMode.Tls));
+            okRow.Apply(new ProbeResult
+            {
+                Host = "example.com",
+                Port = 443,
+                Mode = PortMode.Tls,
+                Status = CertStatus.Ok,
+                DaysLeft = 9,
+                Trusted = true,
+                Cert = new CertInfo
+                {
+                    NotBefore = notAfter.AddDays(-1),
+                    NotAfter = notAfter,
+                    Subject = "CN=example.com",
+                    Issuer = "CN=Test CA",
+                    Serial = "1",
+                    Sha256 = "",
+                    San = new List<string>(),
+                    Cn = "example.com",
+                },
+            });
+            Assert.Equal(9, okRow.DaysSort);
+            Assert.Equal(notAfter.UtcDateTime, okRow.ValidUntilSort);
+            Assert.Equal(5, okRow.StatusRank);
+
+            var soonRow = new ResultRow("example.com", new PortSpec(443, PortMode.Tls));
+            soonRow.Apply(new ProbeResult
+            {
+                Host = "example.com",
+                Port = 443,
+                Mode = PortMode.Tls,
+                Status = CertStatus.Soon,
+                DaysLeft = 10,
+            });
+            Assert.True(okRow.DaysSort < soonRow.DaysSort);
+            Assert.Equal(4, soonRow.StatusRank);
+
+            var errorRow = new ResultRow("example.com", new PortSpec(443, PortMode.Tls));
+            errorRow.Apply(new ProbeResult
+            {
+                Host = "example.com",
+                Port = 443,
+                Mode = PortMode.Tls,
+                Status = CertStatus.Error,
+                Error = "x",
+            });
+            Assert.Equal(6, errorRow.StatusRank);
+        }
+
+        [Fact]
         public void Summary_CountsAllCategories()
         {
             var results = new List<ProbeResult>

@@ -1,5 +1,8 @@
 using System;
+using System.Diagnostics;
+using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Threading;
 using CertUi.Core;
 using Xunit;
@@ -214,6 +217,61 @@ namespace CertUi.Tests
                 Assert.True(result.Trusted);
                 Assert.NotNull(result.Chain);
                 Assert.Equal(2, result.Chain.Count);
+            }
+        }
+
+        [Theory]
+        [InlineData(12, "SSL 2.0")]
+        [InlineData(48, "SSL 3.0")]
+        [InlineData(192, "TLS 1.0")]
+        [InlineData(768, "TLS 1.1")]
+        [InlineData(3072, "TLS 1.2")]
+        [InlineData(12288, "TLS 1.3")]
+        [InlineData(0, "TLS (системный)")]
+        public void MapTlsVersion_ReturnsCorrectLabels(int value, string expected)
+        {
+            Assert.Equal(expected, Probe.MapTlsVersion((SslProtocols)value));
+        }
+
+        [Fact]
+        public void SlowTrickleServerTimesOutOverall()
+        {
+            using (TestServer server = TestServer.StartRaw(stream =>
+            {
+                byte[] greeting = Encoding.ASCII.GetBytes("220 " + new string('x', 20) + "\r\n");
+                foreach (byte b in greeting)
+                {
+                    stream.WriteByte(b);
+                    stream.Flush();
+                    Thread.Sleep(50);
+                }
+            }))
+            {
+                Stopwatch watch = Stopwatch.StartNew();
+                ProbeResult result = Probe.Run(
+                    "localhost", server.Port, PortMode.Smtp, TimeSpan.FromMilliseconds(250));
+                watch.Stop();
+
+                Assert.Equal(CertStatus.Error, result.Status);
+                Assert.Contains("Таймаут", result.Error);
+                Assert.True(watch.ElapsedMilliseconds < 1000, "elapsed=" + watch.ElapsedMilliseconds);
+            }
+        }
+
+        [Fact]
+        public void OverlongLineIsError()
+        {
+            using (TestServer server = TestServer.StartRaw(stream =>
+            {
+                byte[] data = Encoding.ASCII.GetBytes(new string('A', 5000) + "\r\n");
+                stream.Write(data, 0, data.Length);
+                stream.Flush();
+            }))
+            {
+                ProbeResult result = Probe.Run("localhost", server.Port, PortMode.Smtp, Timeout);
+
+                Assert.Equal(CertStatus.Error, result.Status);
+                Assert.Contains("длинная", result.Error);
             }
         }
 

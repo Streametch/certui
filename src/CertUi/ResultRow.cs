@@ -23,6 +23,9 @@ namespace CertUi
         public string ValidUntilText { get; private set; }
         public string IssuerText { get; private set; }
         public string CnText { get; private set; }
+        public int DaysSort { get; private set; }
+        public DateTime ValidUntilSort { get; private set; }
+        public int StatusRank { get; private set; }
         public Brush RowBackground { get; private set; }
         public string TooltipText { get; private set; }
 
@@ -37,6 +40,9 @@ namespace CertUi
             IssuerText = "";
             CnText = "";
             TooltipText = "";
+            DaysSort = int.MaxValue;
+            ValidUntilSort = DateTime.MaxValue;
+            StatusRank = 7;
             RowBackground = FreezeBrush("#FFFFFF");
         }
 
@@ -69,6 +75,12 @@ namespace CertUi
                 CnText = "";
             }
 
+            DaysSort = result.DaysLeft ?? int.MaxValue;
+            ValidUntilSort = result.Cert != null
+                ? result.Cert.NotAfter.UtcDateTime
+                : DateTime.MaxValue;
+            StatusRank = RankFor(result.Status);
+
             TooltipText = result.Error ?? result.VerifyError ?? "";
             RowBackground = FreezeBrush(StatusPalette.BackgroundHex(result.Status));
 
@@ -76,6 +88,21 @@ namespace CertUi
             if (handler != null)
             {
                 handler(this, new PropertyChangedEventArgs(string.Empty));
+            }
+        }
+
+        private static int RankFor(CertStatus status)
+        {
+            switch (status)
+            {
+                case CertStatus.Intercepted: return 0;
+                case CertStatus.Expired: return 1;
+                case CertStatus.NameMismatch: return 2;
+                case CertStatus.Untrusted: return 3;
+                case CertStatus.Soon: return 4;
+                case CertStatus.Ok: return 5;
+                case CertStatus.Error: return 6;
+                default: return 6;
             }
         }
 
