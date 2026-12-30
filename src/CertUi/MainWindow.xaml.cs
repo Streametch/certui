@@ -1,12 +1,377 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using CertUi.Core;
 
 namespace CertUi
 {
     public partial class MainWindow : Window
     {
+        private readonly AppConfig _config;
+        private readonly string _configPath;
+        private readonly ObservableCollection<ResultRow> _rows = new ObservableCollection<ResultRow>();
+        private readonly List<ProbeResult> _completed = new List<ProbeResult>();
+        private readonly Dictionary<int, CheckBox> _portChecks = new Dictionary<int, CheckBox>();
+        private volatile bool _closed;
+        private bool _checking;
+
         public MainWindow()
         {
             InitializeComponent();
+
+            _configPath = ConfigStore.DefaultConfigPath();
+            _config = ConfigStore.Load(_configPath);
+
+            InitUiFromConfig();
+        }
+
+        private void InitUiFromConfig()
+        {
+            HostsBox.Text = _config.Hosts ?? "";
+
+            foreach (PortSpec spec in Presets.Ports)
+            {
+                var checkBox = new CheckBox
+                {
+                    Content = spec.Port.ToString(CultureInfo.InvariantCulture),
+                    ToolTip = PortModes.Label(spec.Mode),
+                    Margin = new Thickness(0, 0, 10, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsChecked = _config.SelectedPorts.Contains(spec.Port),
+                };
+                _portChecks[spec.Port] = checkBox;
+                PortsPanel.Children.Add(checkBox);
+            }
+
+            foreach (PortMode mode in new[] { PortMode.Tls, PortMode.Smtp, PortMode.Imap, PortMode.Pop3 })
+            {
+                CustomModeBox.Items.Add(new ComboBoxItem
+                {
+                    Content = PortModes.Label(mode),
+                    Tag = mode,
+                });
+            }
+            SelectCustomMode(_config.CustomMode);
+
+            CustomEnabledBox.IsChecked = _config.CustomPort.HasValue;
+            CustomPortBox.Text = (_config.CustomPort ?? 8443).ToString(CultureInfo.InvariantCulture);
+
+            if (_config.WindowWidth.HasValue && _config.WindowHeight.HasValue
+                && _config.WindowWidth.Value > 0 && _config.WindowHeight.Value > 0)
+            {
+                Width = _config.WindowWidth.Value;
+                Height = _config.WindowHeight.Value;
+            }
+            if (_config.WindowLeft.HasValue && _config.WindowTop.HasValue)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = _config.WindowLeft.Value;
+                Top = _config.WindowTop.Value;
+            }
+            if (_config.WindowMaximized)
+            {
+                WindowState = WindowState.Maximized;
+            }
+
+            ResultsGrid.ItemsSource = _rows;
+        }
+
+        private void SelectCustomMode(PortMode mode)
+        {
+            foreach (object item in CustomModeBox.Items)
+            {
+                var comboItem = item as ComboBoxItem;
+                if (comboItem != null && comboItem.Tag is PortMode && (PortMode)comboItem.Tag == mode)
+                {
+                    CustomModeBox.SelectedItem = comboItem;
+                    return;
+                }
+            }
+            if (CustomModeBox.Items.Count > 0)
+            {
+                CustomModeBox.SelectedIndex = 0;
+            }
+        }
+
+        private PortMode GetSelectedCustomMode()
+        {
+            var item = CustomModeBox.SelectedItem as ComboBoxItem;
+            if (item != null && item.Tag is PortMode)
+            {
+                return (PortMode)item.Tag;
+            }
+            return PortMode.Tls;
+        }
+
+        private List<int> GetSelectedPorts()
+        {
+            var result = new List<int>();
+            foreach (KeyValuePair<int, CheckBox> pair in _portChecks)
+            {
+                if (pair.Value.IsChecked == true)
+                {
+                    result.Add(pair.Key);
+                }
+            }
+            return result;
+        }
+
+        private void CustomPortBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            e.Handled = !e.Text.All(char.IsDigit);
+        }
+
+        private async void HostsBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await RunCheckAsync();
+            }
+        }
+
+        private async void CheckButton_Click(object sender, RoutedEventArgs e)
+        {
+            await RunCheckAsync();
+        }
+
+        private async Task RunCheckAsync()
+        {
+            if (_checking)
+            {
+                return;
+            }
+
+            List<string> hosts = HostParser.ParseHosts(HostsBox.Text);
+
+            int? customPort = null;
+            bool customEnabled = CustomEnabledBox.IsChecked == true;
+            if (customEnabled)
+            {
+                int parsed;
+                if (!int.TryParse(
+                    CustomPortBox.Text,
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out parsed)
+                    || parsed < 1 || parsed > 65535)
+                {
+                    MessageBox.Show(
+                        this,
+                        "Укажите корректный порт 1..65535.",
+                        "certui",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+                customPort = parsed;
+            }
+
+            List<PortSpec> specs = HostParser.CollectPorts(
+                GetSelectedPorts(),
+                customEnabled,
+                customPort,
+                GetSelectedCustomMode());
+
+            if (hosts.Count == 0)
+            {
+                MessageBox.Show(
+                    this, "Введите хотя бы один домен.", "certui",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (specs.Count == 0)
+            {
+                MessageBox.Show(
+                    this, "Выберите хотя бы один порт.", "certui",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _checking = true;
+            SetInputsEnabled(false);
+            ResultsGrid.CanUserSortColumns = false;
+
+            ICollectionView view = CollectionViewSource.GetDefaultView(_rows);
+            view.SortDescriptions.Clear();
+
+            _rows.Clear();
+            _completed.Clear();
+
+            var items = new List<ResultRow>();
+            foreach (string host in hosts)
+            {
+                foreach (PortSpec spec in specs)
+                {
+                    var row = new ResultRow(host, spec);
+                    _rows.Add(row);
+                    items.Add(row);
+                }
+            }
+            StatusText.Text = Summary.Build(0, _rows.Count, _completed);
+
+            var semaphore = new SemaphoreSlim(8);
+            var tasks = new List<Task>();
+            foreach (ResultRow row in items)
+            {
+                ResultRow captured = row;
+                tasks.Add(Task.Run(() => ProbeRowAsync(captured, semaphore)));
+            }
+
+            try
+            {
+                await Task.WhenAll(tasks);
+            }
+            catch (Exception)
+            {
+            }
+
+            if (_closed)
+            {
+                return;
+            }
+
+            _checking = false;
+            SetInputsEnabled(true);
+            ResultsGrid.CanUserSortColumns = true;
+            ApplyDefaultSort();
+            StatusText.Text = Summary.Build(
+                _completed.Count, _rows.Count, _completed, DateTimeOffset.Now);
+            SaveConfigSafe();
+        }
+
+        private async Task ProbeRowAsync(ResultRow row, SemaphoreSlim semaphore)
+        {
+            await semaphore.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_closed)
+                {
+                    return;
+                }
+                ProbeResult result = Probe.Run(
+                    row.Host,
+                    row.Port,
+                    row.Mode,
+                    TimeSpan.FromSeconds(Probe.DefaultTimeoutSeconds));
+                ApplyResultOnUi(row, result);
+            }
+            catch (Exception ex)
+            {
+                ApplyResultOnUi(row, new ProbeResult
+                {
+                    Host = row.Host,
+                    Port = row.Port,
+                    Mode = row.Mode,
+                    Status = CertStatus.Error,
+                    Error = ex.Message,
+                    CheckedAt = DateTimeOffset.UtcNow,
+                });
+            }
+            finally
+            {
+                semaphore.Release();
+            }
+        }
+
+        private void ApplyResultOnUi(ResultRow row, ProbeResult result)
+        {
+            if (_closed)
+            {
+                return;
+            }
+            try
+            {
+                Dispatcher.Invoke(new Action(() =>
+                {
+                    if (_closed)
+                    {
+                        return;
+                    }
+                    row.Apply(result);
+                    _completed.Add(result);
+                    StatusText.Text = Summary.Build(_completed.Count, _rows.Count, _completed);
+                }));
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private void SetInputsEnabled(bool enabled)
+        {
+            HostsBox.IsEnabled = enabled;
+            PortsPanel.IsEnabled = enabled;
+            CustomEnabledBox.IsEnabled = enabled;
+            CustomPortBox.IsEnabled = enabled;
+            CustomModeBox.IsEnabled = enabled;
+            CheckButton.IsEnabled = enabled;
+        }
+
+        private void ApplyDefaultSort()
+        {
+            ICollectionView view = CollectionViewSource.GetDefaultView(_rows);
+            view.SortDescriptions.Clear();
+            view.SortDescriptions.Add(new SortDescription("HostText", ListSortDirection.Ascending));
+            view.SortDescriptions.Add(new SortDescription("Port", ListSortDirection.Ascending));
+        }
+
+        private void SaveConfigSafe()
+        {
+            try
+            {
+                var config = new AppConfig
+                {
+                    Hosts = HostsBox.Text ?? "",
+                    SelectedPorts = GetSelectedPorts(),
+                    CustomPort = CustomEnabledBox.IsChecked == true ? ParseCustomPortOrDefault() : (int?)null,
+                    CustomMode = GetSelectedCustomMode(),
+                    WindowMaximized = WindowState == WindowState.Maximized,
+                };
+
+                Rect bounds = WindowState == WindowState.Maximized
+                    ? RestoreBounds
+                    : new Rect(Left, Top, Width, Height);
+                config.WindowWidth = bounds.Width;
+                config.WindowHeight = bounds.Height;
+                config.WindowLeft = bounds.Left;
+                config.WindowTop = bounds.Top;
+
+                ConfigStore.Save(config, _configPath);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private int ParseCustomPortOrDefault()
+        {
+            int parsed;
+            if (int.TryParse(
+                CustomPortBox.Text,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out parsed)
+                && parsed >= 1 && parsed <= 65535)
+            {
+                return parsed;
+            }
+            return 8443;
+        }
+
+        private void Window_Closing(object sender, CancelEventArgs e)
+        {
+            _closed = true;
+            SaveConfigSafe();
         }
     }
 }
