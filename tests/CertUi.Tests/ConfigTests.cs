@@ -19,6 +19,40 @@ namespace CertUi.Tests
             Assert.Equal(PortMode.Tls, cfg.CustomMode);
             Assert.Equal(1, cfg.Version);
             Assert.Empty(cfg.HostsHistory);
+            Assert.False(cfg.AutoCheck);
+            Assert.Equal(1, cfg.AutoIntervalMinutes);
+        }
+
+        [Fact]
+        public void Normalize_AutoCheckFields_ClampsInterval()
+        {
+            AppConfig cfg = ConfigStore.Normalize(new Dictionary<string, object>
+            {
+                { "auto_check", true },
+                { "auto_interval_minutes", 0L },
+            });
+            Assert.True(cfg.AutoCheck);
+            Assert.Equal(1, cfg.AutoIntervalMinutes);
+
+            cfg = ConfigStore.Normalize(new Dictionary<string, object>
+            {
+                { "auto_check", "yes" },
+                { "auto_interval_minutes", 99L },
+            });
+            Assert.False(cfg.AutoCheck);
+            Assert.Equal(60, cfg.AutoIntervalMinutes);
+
+            cfg = ConfigStore.Normalize(new Dictionary<string, object>
+            {
+                { "auto_interval_minutes", "bad" },
+            });
+            Assert.Equal(1, cfg.AutoIntervalMinutes);
+
+            cfg = ConfigStore.Normalize(new Dictionary<string, object>
+            {
+                { "auto_interval_minutes", 15L },
+            });
+            Assert.Equal(15, cfg.AutoIntervalMinutes);
         }
 
         [Fact]
@@ -150,12 +184,16 @@ namespace CertUi.Tests
                     WindowTop = 80,
                     WindowMaximized = true,
                     HostsHistory = new List<string> { "example.com, smtp.gmail.com", "mail.example.com" },
+                    AutoCheck = true,
+                    AutoIntervalMinutes = 15,
                 };
                 ConfigStore.Save(cfg, path);
                 string text = File.ReadAllText(path);
                 Assert.Contains("\"selected_ports\"", text);
                 Assert.Contains("\"custom_mode\"", text);
                 Assert.Contains("\"hosts_history\"", text);
+                Assert.Contains("\"auto_check\"", text);
+                Assert.Contains("\"auto_interval_minutes\"", text);
                 Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path), "*.tmp*"));
 
                 AppConfig loaded = ConfigStore.Load(path);
@@ -166,6 +204,8 @@ namespace CertUi.Tests
                 Assert.Equal(
                     new[] { "example.com, smtp.gmail.com", "mail.example.com" },
                     loaded.HostsHistory);
+                Assert.True(loaded.AutoCheck);
+                Assert.Equal(15, loaded.AutoIntervalMinutes);
                 Assert.Equal(1100, loaded.WindowWidth);
                 Assert.Equal(600, loaded.WindowHeight);
                 Assert.Equal(100, loaded.WindowLeft);

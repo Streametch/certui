@@ -6,9 +6,11 @@
         Height="600" Width="1100"
         MinHeight="400" MinWidth="760"
         WindowStartupLocation="CenterScreen"
+        Loaded="Window_Loaded"
         Closing="Window_Closing">
     <Grid Margin="10">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -43,7 +45,21 @@
             <Button x:Name="CheckButton" Content="Проверить" Width="110" Height="26" Click="CheckButton_Click"/>
         </StackPanel>
 
-        <DataGrid Grid.Row="3" x:Name="ResultsGrid"
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,0,0,6">
+            <CheckBox x:Name="AutoCheckBox" Content="Автопроверка каждые" VerticalAlignment="Center"
+                      Margin="0,0,6,0" Checked="AutoCheckBox_Checked" Unchecked="AutoCheckBox_Unchecked"/>
+            <RepeatButton x:Name="AutoMinusButton" Content="−" Width="22" Height="24"
+                          Delay="400" Interval="120" Click="AutoMinusButton_Click" ToolTip="Уменьшить интервал"/>
+            <TextBox x:Name="AutoIntervalBox" Width="36" Height="24" VerticalContentAlignment="Center"
+                     MaxLength="2" Text="1" Margin="2,0,2,0"
+                     PreviewTextInput="AutoIntervalBox_PreviewTextInput" LostFocus="AutoIntervalBox_LostFocus"/>
+            <RepeatButton x:Name="AutoPlusButton" Content="+" Width="22" Height="24"
+                          Delay="400" Interval="120" Click="AutoPlusButton_Click" ToolTip="Увеличить интервал"/>
+            <TextBlock Text="мин" VerticalAlignment="Center" Margin="4,0,10,0"/>
+            <TextBlock Text="уведомление при изменении статуса" Foreground="Gray" VerticalAlignment="Center"/>
+        </StackPanel>
+
+        <DataGrid Grid.Row="4" x:Name="ResultsGrid"
                   AutoGenerateColumns="False" IsReadOnly="True"
                   SelectionMode="Single" SelectionUnit="FullRow"
                   CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False"
@@ -70,6 +86,6 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <TextBlock Grid.Row="4" x:Name="StatusText" Text="Готово"/>
+        <TextBlock Grid.Row="5" x:Name="StatusText" Text="Готово"/>
     </Grid>
 </Window>

@@ -20,6 +20,8 @@ namespace CertUi.Core
         public double? WindowTop { get; set; }
         public bool WindowMaximized { get; set; }
         public List<string> HostsHistory { get; set; } = new List<string>();
+        public bool AutoCheck { get; set; }
+        public int AutoIntervalMinutes { get; set; } = AutoCheckInterval.DefaultMinutes;
     }
 
     public static class ConfigStore
@@ -99,6 +101,44 @@ namespace CertUi.Core
                 cfg.WindowMaximized = maximized;
             }
 
+            if (lookup.TryGetValue("auto_check", out value) && value is bool autoCheck)
+            {
+                cfg.AutoCheck = autoCheck;
+            }
+
+            if (lookup.TryGetValue("auto_interval_minutes", out value))
+            {
+                int minutes;
+                if (value is int)
+                {
+                    minutes = (int)value;
+                    cfg.AutoIntervalMinutes = AutoCheckInterval.Clamp(minutes);
+                }
+                else if (value is long longValue)
+                {
+                    if (longValue >= int.MinValue && longValue <= int.MaxValue)
+                    {
+                        cfg.AutoIntervalMinutes = AutoCheckInterval.Clamp((int)longValue);
+                    }
+                    else
+                    {
+                        cfg.AutoIntervalMinutes = longValue > 0
+                            ? AutoCheckInterval.MaxMinutes
+                            : AutoCheckInterval.MinMinutes;
+                    }
+                }
+                else if (value is double doubleValue
+                    && !double.IsNaN(doubleValue)
+                    && !double.IsInfinity(doubleValue))
+                {
+                    cfg.AutoIntervalMinutes = AutoCheckInterval.Clamp((int)Math.Floor(doubleValue));
+                }
+                else
+                {
+                    cfg.AutoIntervalMinutes = AutoCheckInterval.DefaultMinutes;
+                }
+            }
+
             if (lookup.TryGetValue("hosts_history", out value)
                 && value is IEnumerable
                 && !(value is string))
@@ -160,6 +200,8 @@ namespace CertUi.Core
                 { "window_left", cfg.WindowLeft.HasValue ? (object)cfg.WindowLeft.Value : null },
                 { "window_top", cfg.WindowTop.HasValue ? (object)cfg.WindowTop.Value : null },
                 { "window_maximized", cfg.WindowMaximized },
+                { "auto_check", cfg.AutoCheck },
+                { "auto_interval_minutes", cfg.AutoIntervalMinutes },
             };
             string json = Json.Serialize(output);
 
@@ -238,6 +280,8 @@ namespace CertUi.Core
             raw["window_left"] = config.WindowLeft;
             raw["window_top"] = config.WindowTop;
             raw["window_maximized"] = config.WindowMaximized;
+            raw["auto_check"] = config.AutoCheck;
+            raw["auto_interval_minutes"] = config.AutoIntervalMinutes;
             return raw;
         }
 

@@ -11,6 +11,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using CertUi.Core;
 
 namespace CertUi
@@ -23,17 +24,23 @@ namespace CertUi
         private readonly ObservableCollection<string> _hostHistory = new ObservableCollection<string>();
         private readonly List<ProbeResult> _completed = new List<ProbeResult>();
         private readonly Dictionary<int, CheckBox> _portChecks = new Dictionary<int, CheckBox>();
+        private readonly DispatcherTimer _autoTimer = new DispatcherTimer();
+        private Dictionary<string, string> _lastStatuses = new Dictionary<string, string>();
+        private NotificationWindow _notificationWindow;
         private volatile bool _closed;
         private bool _checking;
+        private bool _initializing = true;
 
         public MainWindow()
         {
             InitializeComponent();
+            _autoTimer.Tick += AutoTimer_Tick;
 
             _configPath = ConfigStore.DefaultConfigPath();
             _config = ConfigStore.Load(_configPath);
 
             InitUiFromConfig();
+            _initializing = false;
         }
 
         private void InitUiFromConfig()
@@ -90,7 +97,24 @@ namespace CertUi
                 WindowState = WindowState.Maximized;
             }
 
+            AutoCheckBox.IsChecked = _config.AutoCheck;
+            AutoIntervalBox.Text = AutoCheckInterval
+                .Clamp(_config.AutoIntervalMinutes)
+                .ToString(CultureInfo.InvariantCulture);
+
             ResultsGrid.ItemsSource = _rows;
+        }
+
+        private async void Window_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (AutoCheckBox.IsChecked == true && !_closed)
+            {
+                bool ok = await RunCheckAsync();
+                if (!ok && !_closed && AutoCheckBox.IsChecked == true)
+                {
+                    AutoCheckBox.IsChecked = false;
+                }
+            }
         }
 
         private void SelectCustomMode(PortMode mode)
@@ -152,11 +176,101 @@ namespace CertUi
             await RunCheckAsync();
         }
 
-        private async Task RunCheckAsync()
+        private async void AutoCheckBox_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_initializing)
+            {
+                return;
+            }
+            NormalizeIntervalBox();
+            bool ok = await RunCheckAsync();
+            if (!ok && !_closed && AutoCheckBox.IsChecked == true)
+            {
+                AutoCheckBox.IsChecked = false;
+            }
+        }
+
+        private void AutoCheckBox_Unchecked(object sender, RoutedEventArgs e)
+        {
+            if (_initializing)
+            {
+                return;
+            }
+            _autoTimer.Stop();
+        }
+
+        private void AutoIntervalBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            e.Handled = !e.Text.All(char.IsDigit);
+        }
+
+        private void AutoIntervalBox_LostFocus(object sender, RoutedEventArgs e)
+        {
+            NormalizeIntervalBox();
+        }
+
+        private void AutoMinusButton_Click(object sender, RoutedEventArgs e)
+        {
+            ChangeAutoInterval(-1);
+        }
+
+        private void AutoPlusButton_Click(object sender, RoutedEventArgs e)
+        {
+            ChangeAutoInterval(1);
+        }
+
+        private void ChangeAutoInterval(int delta)
+        {
+            int current = GetAutoInterval();
+            int next = AutoCheckInterval.Clamp(current + delta);
+            AutoIntervalBox.Text = next.ToString(CultureInfo.InvariantCulture);
+            if (AutoCheckBox.IsChecked == true && !_checking)
+            {
+                ScheduleAutoTimer();
+            }
+        }
+
+        private int GetAutoInterval()
+        {
+            return AutoCheckInterval.ParseOrDefault(AutoIntervalBox.Text);
+        }
+
+        private void NormalizeIntervalBox()
+        {
+            AutoIntervalBox.Text = GetAutoInterval().ToString(CultureInfo.InvariantCulture);
+        }
+
+        private void ScheduleAutoTimer()
+        {
+            _autoTimer.Stop();
+            _autoTimer.Interval = TimeSpan.FromMinutes(GetAutoInterval());
+            _autoTimer.Start();
+        }
+
+        private async void AutoTimer_Tick(object sender, EventArgs e)
+        {
+            _autoTimer.Stop();
+            if (_closed || AutoCheckBox.IsChecked != true)
+            {
+                return;
+            }
+            if (_checking)
+            {
+                ScheduleAutoTimer();
+                return;
+            }
+            bool ok = await RunCheckAsync();
+            if (!ok && !_closed && AutoCheckBox.IsChecked == true)
+            {
+                AutoCheckBox.IsChecked = false;
+            }
+        }
+
+        private async Task<bool> RunCheckAsync()
         {
             if (_checking)
             {
-                return;
+                return false;
             }
 
             List<string> hosts = HostParser.ParseHosts(HostsBox.Text);
@@ -179,7 +293,7 @@ namespace CertUi
                         "certui",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning);
-                    return;
+                    return false;
                 }
                 customPort = parsed;
             }
@@ -195,14 +309,14 @@ namespace CertUi
                 MessageBox.Show(
                     this, "Введите хотя бы один домен.", "certui",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                return false;
             }
             if (specs.Count == 0)
             {
                 MessageBox.Show(
                     this, "Выберите хотя бы один порт.", "certui",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                return false;
             }
 
             HostHistory.Remember(_hostHistory, HostsBox.Text);
@@ -247,16 +361,56 @@ namespace CertUi
 
             if (_closed)
             {
-                return;
+                return false;
             }
 
             _checking = false;
             SetInputsEnabled(true);
             ResultsGrid.CanUserSortColumns = true;
             ApplyDefaultSort();
+
+            DateTimeOffset finished = DateTimeOffset.Now;
+            List<StatusChangeEntry> changes = StatusChangeTracker.Detect(_lastStatuses, _completed, finished);
+            _lastStatuses = StatusChangeTracker.Snapshot(_completed);
+            bool autoActive = AutoCheckBox.IsChecked == true;
+            if (autoActive && changes.Count > 0)
+            {
+                ShowNotification(changes);
+            }
+
             StatusText.Text = Summary.Build(
-                _completed.Count, _rows.Count, _completed, DateTimeOffset.Now);
+                _completed.Count, _rows.Count, _completed, finished);
             SaveConfigSafe();
+            if (autoActive)
+            {
+                ScheduleAutoTimer();
+            }
+            return true;
+        }
+
+        private void ShowNotification(List<StatusChangeEntry> changes)
+        {
+            try
+            {
+                if (_notificationWindow != null)
+                {
+                    try { _notificationWindow.Close(); } catch (Exception) { }
+                    _notificationWindow = null;
+                }
+                var window = new NotificationWindow(changes, this);
+                window.Closed += (sender, args) =>
+                {
+                    if (ReferenceEquals(_notificationWindow, sender))
+                    {
+                        _notificationWindow = null;
+                    }
+                };
+                _notificationWindow = window;
+                window.Show();
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private async Task ProbeRowAsync(ResultRow row, SemaphoreSlim semaphore)
@@ -324,6 +478,10 @@ namespace CertUi
             CustomEnabledBox.IsEnabled = enabled;
             CustomPortBox.IsEnabled = enabled;
             CustomModeBox.IsEnabled = enabled;
+            AutoCheckBox.IsEnabled = enabled;
+            AutoIntervalBox.IsEnabled = enabled;
+            AutoMinusButton.IsEnabled = enabled;
+            AutoPlusButton.IsEnabled = enabled;
             CheckButton.IsEnabled = enabled;
         }
 
@@ -347,6 +505,8 @@ namespace CertUi
                     CustomMode = GetSelectedCustomMode(),
                     WindowMaximized = WindowState == WindowState.Maximized,
                     HostsHistory = _hostHistory.ToList(),
+                    AutoCheck = AutoCheckBox.IsChecked == true,
+                    AutoIntervalMinutes = GetAutoInterval(),
                 };
 
                 Rect bounds = WindowState == WindowState.Maximized
@@ -437,6 +597,12 @@ namespace CertUi
         private void Window_Closing(object sender, CancelEventArgs e)
         {
             _closed = true;
+            _autoTimer.Stop();
+            if (_notificationWindow != null)
+            {
+                try { _notificationWindow.Close(); } catch (Exception) { }
+                _notificationWindow = null;
+            }
             SaveConfigSafe();
         }
     }

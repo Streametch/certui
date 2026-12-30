@@ -130,6 +130,87 @@ namespace CertUi.Tests
         }
 
         [Fact]
+        public void AutoCheckInterval_ClampsAndParses()
+        {
+            Assert.Equal(1, AutoCheckInterval.Clamp(0));
+            Assert.Equal(1, AutoCheckInterval.Clamp(-5));
+            Assert.Equal(60, AutoCheckInterval.Clamp(61));
+            Assert.Equal(15, AutoCheckInterval.Clamp(15));
+            Assert.Equal(1, AutoCheckInterval.ParseOrDefault(""));
+            Assert.Equal(1, AutoCheckInterval.ParseOrDefault("abc"));
+            Assert.Equal(7, AutoCheckInterval.ParseOrDefault(" 7 "));
+            Assert.Equal(1, AutoCheckInterval.ParseOrDefault("0"));
+            Assert.Equal(60, AutoCheckInterval.ParseOrDefault("100"));
+        }
+
+        [Fact]
+        public void StatusChangeTracker_DetectsChangesSincePreviousSnapshot()
+        {
+            var previousResults = new List<ProbeResult>
+            {
+                new ProbeResult { Host = "a.example", Port = 443, Mode = PortMode.Tls, Status = CertStatus.Ok },
+                new ProbeResult { Host = "a.example", Port = 993, Mode = PortMode.Tls, Status = CertStatus.Ok },
+            };
+            Dictionary<string, string> snapshot = StatusChangeTracker.Snapshot(previousResults);
+            Assert.Equal(2, snapshot.Count);
+
+            var timestamp = new DateTimeOffset(2026, 12, 30, 12, 34, 56, TimeSpan.Zero);
+            var results = new List<ProbeResult>
+            {
+                new ProbeResult { Host = "a.example", Port = 993, Mode = PortMode.Tls, Status = CertStatus.Expired },
+                new ProbeResult { Host = "a.example", Port = 443, Mode = PortMode.Tls, Status = CertStatus.Ok },
+                new ProbeResult { Host = "new.example", Port = 443, Mode = PortMode.Tls, Status = CertStatus.Error },
+            };
+            List<StatusChangeEntry> changes = StatusChangeTracker.Detect(snapshot, results, timestamp);
+            Assert.Single(changes);
+            Assert.Equal("a.example", changes[0].Host);
+            Assert.Equal(993, changes[0].Port);
+            Assert.Equal("ОК", changes[0].OldStatus);
+            Assert.Equal("Просрочен", changes[0].NewStatus);
+            Assert.Equal("a.example:993", changes[0].TargetText);
+            Assert.Equal("ОК → Просрочен", changes[0].TransitionText);
+            Assert.Equal(timestamp.ToLocalTime().ToString("HH:mm:ss"), changes[0].TimeText);
+        }
+
+        [Fact]
+        public void StatusChangeTracker_Detect_OrdersByHostThenPort()
+        {
+            var previous = new Dictionary<string, string>
+            {
+                { "b.example:443", "ОК" },
+                { "a.example:993", "ОК" },
+                { "a.example:443", "ОК" },
+            };
+            var timestamp = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+            var results = new List<ProbeResult>
+            {
+                new ProbeResult { Host = "b.example", Port = 443, Status = CertStatus.Soon },
+                new ProbeResult { Host = "a.example", Port = 993, Status = CertStatus.Expired },
+                new ProbeResult { Host = "a.example", Port = 443, Status = CertStatus.Intercepted, Trusted = true, InterceptedBy = "Kaspersky" },
+            };
+            List<StatusChangeEntry> changes = StatusChangeTracker.Detect(previous, results, timestamp);
+            Assert.Equal(3, changes.Count);
+            Assert.Equal("a.example", changes[0].Host);
+            Assert.Equal(443, changes[0].Port);
+            Assert.Equal("a.example", changes[1].Host);
+            Assert.Equal(993, changes[1].Port);
+            Assert.Equal("b.example", changes[2].Host);
+            Assert.Equal("ОК", changes[0].OldStatus);
+            Assert.Equal("Перехват (Kaspersky)", changes[0].NewStatus);
+        }
+
+        [Fact]
+        public void StatusChangeTracker_NoChanges_ReturnsEmpty()
+        {
+            var prev = new Dictionary<string, string> { { "a.example:443", "ОК" } };
+            var results = new List<ProbeResult>
+            {
+                new ProbeResult { Host = "a.example", Port = 443, Status = CertStatus.Ok },
+            };
+            Assert.Empty(StatusChangeTracker.Detect(prev, results, DateTimeOffset.Now));
+        }
+
+        [Fact]
         public void Summary_CountsAllCategories()
         {
             var results = new List<ProbeResult>
