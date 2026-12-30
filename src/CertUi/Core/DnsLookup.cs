@@ -47,6 +47,45 @@ namespace CertUi.Core
                         record.Preference.ToString(CultureInfo.InvariantCulture) + " " + record.Exchange));
             }
         }
+
+        public string AddressDisplayShort
+        {
+            get
+            {
+                return Shorten(Addresses, ", ");
+            }
+        }
+
+        public string MxDisplayShort
+        {
+            get
+            {
+                if (MxRecords == null || MxRecords.Count == 0)
+                {
+                    return "—";
+                }
+                List<string> parts = MxRecords
+                    .Select(record =>
+                        record.Preference.ToString(CultureInfo.InvariantCulture) + " " + record.Exchange)
+                    .ToList();
+                return Shorten(parts, "; ");
+            }
+        }
+
+        private static string Shorten(IList<string> parts, string separator)
+        {
+            if (parts == null || parts.Count == 0)
+            {
+                return "—";
+            }
+            const int visible = 3;
+            if (parts.Count <= visible)
+            {
+                return string.Join(separator, parts);
+            }
+            string text = string.Join(separator, parts.Take(visible));
+            return text + " … (+" + (parts.Count - visible).ToString(CultureInfo.InvariantCulture) + ")";
+        }
     }
 
     public static class DnsLookup

@@ -126,47 +126,59 @@ namespace CertUi
 
         private void UpdateDnsDisplay()
         {
-            DnsStatusText.Inlines.Clear();
+            IpStatusText.Inlines.Clear();
+            MxStatusText.Inlines.Clear();
             if (string.IsNullOrEmpty(_dnsHost))
             {
+                IpStatusText.Visibility = Visibility.Collapsed;
+                MxStatusText.Visibility = Visibility.Collapsed;
                 return;
             }
-            DnsStatusText.Inlines.Add(new Run("IP: "));
+            IpStatusText.Visibility = Visibility.Visible;
+            MxStatusText.Visibility = Visibility.Visible;
+            IpStatusText.Inlines.Add(new Run("IP: "));
+            MxStatusText.Inlines.Add(new Run("MX: "));
+
             if (_dnsInfo == null)
             {
-                DnsStatusText.Inlines.Add(new Run("…"));
-                DnsStatusText.Inlines.Add(new Run("   MX: "));
-                DnsStatusText.Inlines.Add(new Run("…"));
+                IpStatusText.Inlines.Add(new Run("…"));
+                MxStatusText.Inlines.Add(new Run("…"));
                 return;
             }
+
             if (_dnsInfo.Addresses.Count > 0)
             {
-                DnsStatusText.Inlines.Add(
-                    CreateCopyLink(_dnsInfo.AddressDisplay, "IP", "Нажмите, чтобы скопировать IP-адрес"));
+                IpStatusText.Inlines.Add(CreateCopyLink(
+                    _dnsInfo.AddressDisplayShort,
+                    _dnsInfo.AddressDisplay,
+                    "IP",
+                    "Нажмите, чтобы скопировать IP-адрес"));
             }
             else
             {
-                DnsStatusText.Inlines.Add(new Run("—"));
+                IpStatusText.Inlines.Add(new Run("—"));
             }
 
-            DnsStatusText.Inlines.Add(new Run("   MX: "));
             if (_dnsInfo.MxRecords.Count > 0)
             {
-                DnsStatusText.Inlines.Add(
-                    CreateCopyLink(_dnsInfo.MxDisplay, "MX", "Нажмите, чтобы скопировать MX-запись"));
+                MxStatusText.Inlines.Add(CreateCopyLink(
+                    _dnsInfo.MxDisplayShort,
+                    _dnsInfo.MxDisplay,
+                    "MX",
+                    "Нажмите, чтобы скопировать MX-запись"));
             }
             else
             {
-                DnsStatusText.Inlines.Add(new Run("—"));
+                MxStatusText.Inlines.Add(new Run("—"));
             }
         }
 
-        private Hyperlink CreateCopyLink(string text, string kind, string tooltip)
+        private Hyperlink CreateCopyLink(string text, string fullText, string kind, string tooltip)
         {
             var link = new Hyperlink(new Run(text))
             {
-                ToolTip = tooltip,
-                Tag = new Tuple<string, string>(kind, text),
+                ToolTip = tooltip + "\n" + fullText,
+                Tag = new Tuple<string, string>(kind, fullText),
             };
             link.Click += CopyDnsLink_Click;
             return link;

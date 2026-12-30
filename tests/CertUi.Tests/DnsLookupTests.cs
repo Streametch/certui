@@ -152,5 +152,36 @@ namespace CertUi.Tests
             Assert.Equal("—", empty.AddressDisplay);
             Assert.Equal("—", empty.MxDisplay);
         }
+
+        [Fact]
+        public void DnsInfo_ShortDisplay_LimitsLongLists()
+        {
+            var info = new DnsInfo
+            {
+                Host = "many.example",
+                Addresses = new List<string> { "1.1.1.1", "2.2.2.2", "3.3.3.3", "4.4.4.4" },
+                MxRecords = new List<MxRecord>
+                {
+                    new MxRecord { Preference = 5, Exchange = "m1.example" },
+                    new MxRecord { Preference = 10, Exchange = "m2.example" },
+                    new MxRecord { Preference = 20, Exchange = "m3.example" },
+                    new MxRecord { Preference = 30, Exchange = "m4.example" },
+                    new MxRecord { Preference = 40, Exchange = "m5.example" },
+                },
+            };
+            Assert.Equal("1.1.1.1, 2.2.2.2, 3.3.3.3 … (+1)", info.AddressDisplayShort);
+            Assert.Equal("5 m1.example; 10 m2.example; 20 m3.example … (+2)", info.MxDisplayShort);
+            Assert.Equal("1.1.1.1, 2.2.2.2, 3.3.3.3, 4.4.4.4", info.AddressDisplay);
+            Assert.Equal("5 m1.example; 10 m2.example; 20 m3.example; 30 m4.example; 40 m5.example", info.MxDisplay);
+
+            var small = new DnsInfo
+            {
+                Host = "small.example",
+                Addresses = new List<string> { "1.1.1.1" },
+                MxRecords = new List<MxRecord> { new MxRecord { Preference = 10, Exchange = "m1.example" } },
+            };
+            Assert.Equal("1.1.1.1", small.AddressDisplayShort);
+            Assert.Equal("10 m1.example", small.MxDisplayShort);
+        }
     }
 }

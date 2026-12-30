@@ -101,16 +101,23 @@
         </DataGrid>
 
         <Grid Grid.Row="6">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="StatusText" Text="Готово" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis"/>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                <TextBlock x:Name="DnsStatusText" VerticalAlignment="Center"/>
-                <TextBlock x:Name="CopyFeedbackText" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0"/>
-            </StackPanel>
+            <TextBlock Grid.Row="0" Grid.Column="0" x:Name="StatusText" Text="Готово"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="CopyFeedbackText" Foreground="Gray"
+                       VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="IpStatusText"
+                       TextWrapping="Wrap" Margin="0,2,0,0" Visibility="Collapsed"/>
+            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" x:Name="MxStatusText"
+                       TextWrapping="Wrap" Margin="0,1,0,0" Visibility="Collapsed"/>
         </Grid>
     </Grid>
 </Window>
