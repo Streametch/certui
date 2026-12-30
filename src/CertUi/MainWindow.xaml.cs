@@ -245,27 +245,6 @@ namespace CertUi
             NormalizeIntervalBox();
         }
 
-        private void AutoMinusButton_Click(object sender, RoutedEventArgs e)
-        {
-            ChangeAutoInterval(-1);
-        }
-
-        private void AutoPlusButton_Click(object sender, RoutedEventArgs e)
-        {
-            ChangeAutoInterval(1);
-        }
-
-        private void ChangeAutoInterval(int delta)
-        {
-            int current = GetAutoInterval();
-            int next = AutoCheckInterval.Clamp(current + delta);
-            AutoIntervalBox.Text = next.ToString(CultureInfo.InvariantCulture);
-            if (_autoEnabled && !_checking)
-            {
-                ScheduleAutoTimer();
-            }
-        }
-
         private int GetAutoInterval()
         {
             return AutoCheckInterval.ParseOrDefault(AutoIntervalBox.Text);
@@ -523,8 +502,6 @@ namespace CertUi
             CustomPortBox.IsEnabled = enabled;
             CustomModeBox.IsEnabled = enabled;
             AutoIntervalBox.IsEnabled = enabled;
-            AutoMinusButton.IsEnabled = enabled;
-            AutoPlusButton.IsEnabled = enabled;
             CheckButton.IsEnabled = enabled;
         }
 
