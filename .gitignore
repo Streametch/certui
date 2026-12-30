@@ -5,3 +5,8 @@ __pycache__/
 config.json
 build/
 dist/
+.dotnet/
+bin/
+obj/
+TestResults/
+*.user
