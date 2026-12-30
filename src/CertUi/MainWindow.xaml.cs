@@ -179,6 +179,11 @@ namespace CertUi
             {
                 ToolTip = tooltip + "\n" + fullText,
                 Tag = new Tuple<string, string>(kind, fullText),
+                // Внешне обычный текст: без синего цвета и подчёркивания,
+                // но клик по-прежнему копирует значение в буфер.
+                Foreground = Brushes.Black,
+                TextDecorations = new TextDecorationCollection(),
+                Cursor = Cursors.Hand,
             };
             link.Click += CopyDnsLink_Click;
             return link;
